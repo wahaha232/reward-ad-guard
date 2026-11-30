@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List as ListIcon
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List as ListIcon
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -64,27 +64,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAB_DASHBOARD = 0
-private const val TAB_APPS = 1
-private const val TAB_LOG = 2
-private const val TAB_SETTINGS = 3
-private const val TAB_COLLECT = 4
+private const val TAB_COLLECT = 1
+private const val TAB_APPS = 2
+private const val TAB_LOG = 3
+private const val TAB_SETTINGS = 4
 
 /** Tab labels are resource ids, resolved inside the composition. */
 private val TAB_LABELS = listOf(
     R.string.tab_dashboard,
+    R.string.tab_collect,
     R.string.tab_apps,
     R.string.tab_log,
-    R.string.tab_settings,
-    R.string.tab_collect
+    R.string.tab_settings
 )
 
 /** Apache-2.0 Material icons, one per tab. */
 private val TAB_ICONS: List<ImageVector> = listOf(
     Icons.Filled.Home,
+    Icons.Filled.PlayArrow,
     Icons.Filled.Menu,
-    Icons.Filled.ListIcon,
-    Icons.Filled.Settings,
-    Icons.Filled.PlayArrow
+    Icons.AutoMirrored.Filled.ListIcon,
+    Icons.Filled.Settings
 )
 
 /**

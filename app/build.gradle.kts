@@ -61,9 +61,15 @@ android {
         // will be 1.2.0, still newer than every test build. No "-beta"
         // suffix: UpdateManager.isNewer ignores it, so 1.2.0-beta would
         // hide the 1.2.0 release.
-        versionCode = 64
-        versionName = "1.2.59"
+        versionCode = 65
+        versionName = "1.2.60"
         buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
+
+        ndk {
+            // Personal 64-bit Android device only: strips x86, x86_64 and
+            // armeabi-v7a ML Kit native libraries (~28.6 MB saved).
+            abiFilters += listOf("arm64-v8a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -95,7 +101,8 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (sharedKeystore != null) {
                 signingConfig = signingConfigs.getByName("shared")
             } else {
