@@ -96,6 +96,14 @@ android {
         }
         release {
             isMinifyEnabled = false
+            if (sharedKeystore != null) {
+                signingConfig = signingConfigs.getByName("shared")
+            } else {
+                logger.warn(
+                    "reward-ad-guard: rewardadguard.signing.storeFile is not set in local.properties; " +
+                        "release APK will be unsigned and cannot be installed."
+                )
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

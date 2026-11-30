@@ -12,8 +12,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 REPO="wahaha232/reward-ad-guard"
-# 共用簽章金鑰的憑證 SHA-256（D:\Claude\keystore\KEYSTORE_INFO.txt）
-EXPECTED_CERT="520f639b3a03c5d2b457cedd9f34dad6b1ed713c7c9dc564095649b5ec439dc8"
+# 本 App 專用正式版簽章金鑰的憑證 SHA-256（D:\Claude\keystore\REWARDADGUARD_KEYSTORE.txt）
+EXPECTED_CERT="49bde8736fe33c85b157ae0b3de1afa0c7ed7e31b8543a829a2caadde58535c0"
 
 VERSION=$(grep -E '^\s*versionName = "' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
 TAG="v$VERSION"
@@ -37,9 +37,9 @@ if [ -n "${JAVA_HOME:-}" ]; then
   JH=$(cygpath -w "$JAVA_HOME" | sed 's/[\\]*$//')
   JAVA_ARG="'-Dorg.gradle.java.home=$JH'"
 fi
-powershell -NoProfile -Command "& '.\\gradlew.bat' $JAVA_ARG assembleDebug --console=plain; exit \$LASTEXITCODE"
+powershell -NoProfile -Command "& '.\\gradlew.bat' $JAVA_ARG assembleRelease --console=plain; exit \$LASTEXITCODE"
 
-BUILT="app/build/outputs/apk/debug/reward-ad-guard-debug.apk"
+BUILT="app/build/outputs/apk/release/reward-ad-guard-release.apk"
 SDK_DIR=$(grep -E '^sdk.dir=' local.properties | sed -E 's/^sdk.dir=//; s/\\\\/\//g; s/\\:/:/')
 APKSIGNER=$(ls -d "$SDK_DIR"/build-tools/*/ | sort -V | tail -1)apksigner.bat
 CERT=$(cmd //c "$(cygpath -w "$APKSIGNER")" verify --print-certs "$(cygpath -w "$BUILT")" \

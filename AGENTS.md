@@ -7,8 +7,8 @@
 
 手機上的 App 只能用**同一把金鑰**簽章的 APK 覆蓋更新。用錯金鑰只能先移除舊版，這樣會清掉資料、無障礙授權和省電白名單。
 
-- 共用金鑰：`D:\Claude\keystore\android-debug-gpstracker-gpslocator.keystore`（Android 標準 debug 金鑰）
-- 憑證 SHA-256：`520f639b3a03c5d2b457cedd9f34dad6b1ed713c7c9dc564095649b5ec439dc8`
+- 專用正式版金鑰：`D:\Claude\keystore\rewardadguard-release.jks`（密碼屬性檔：`D:\Claude\keystore\rewardadguard-keystore.properties`）
+- 憑證 SHA-256：`49bde8736fe33c85b157ae0b3de1afa0c7ed7e31b8543a829a2caadde58535c0`
 - 設定寫在 `local.properties`（不進 git）的 `rewardadguard.signing.*`。
 - **新電腦、新 clone 或 worktree 開工前先執行一次：**
 
@@ -26,10 +26,10 @@
 路徑含空格，要用 PowerShell 執行 gradlew，並指定 JDK 17：
 
 ```powershell
-& .\gradlew.bat "-Dorg.gradle.java.home=C:\Program Files\Microsoft\jdk-17.0.20.8-hotspot" testDebugUnitTest assembleDebug --console=plain
+& .\gradlew.bat "-Dorg.gradle.java.home=C:\Program Files\Microsoft\jdk-17.0.20.8-hotspot" testDebugUnitTest assembleRelease --console=plain
 ```
 
-APK 輸出在 `app/build/outputs/apk/debug/reward-ad-guard-debug.apk`。
+正式版 APK 輸出在 `app/build/outputs/apk/release/reward-ad-guard-release.apk`。
 
 ## 3. 版號規則
 
