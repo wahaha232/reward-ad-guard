@@ -24,7 +24,7 @@ object CollectorRunExporter {
         export(context, latestRunDir(context))
 
     fun latestRunDir(context: Context): File? =
-        File(context.filesDir, "collector_runs")
+        RunRecorder.runsRoot(context)
             .listFiles { file -> file.isDirectory && file.name.startsWith("run_") }
             ?.maxByOrNull { it.name }
 

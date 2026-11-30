@@ -297,7 +297,7 @@ private fun RewardSummaryCard() {
     val collector by CollectorController.state.collectAsState()
     var lines by remember { mutableStateOf<List<DailyAppSummary>>(emptyList()) }
     LaunchedEffect(collector.running) {
-        lines = withContext(Dispatchers.IO) { DailyRewardSummary.load(context.filesDir) }
+        lines = withContext(Dispatchers.IO) { DailyRewardSummary.load(context) }
     }
     SectionCard(
         title = "自動收取紀錄",

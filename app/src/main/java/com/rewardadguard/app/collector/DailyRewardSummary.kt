@@ -115,9 +115,16 @@ object DailyRewardSummary {
     }
 
     /** Reads the runs of the last [days] days from `files/collector_runs`. */
-    fun load(filesDir: File, days: Long = 2, zone: ZoneId = ZoneId.systemDefault()): List<DailyAppSummary> {
+    fun load(filesDir: File, days: Long = 2, zone: ZoneId = ZoneId.systemDefault()): List<DailyAppSummary> =
+        loadFromRunsRoot(File(filesDir, RunRecorder.RUNS_DIR_NAME), days, zone)
+
+    /** Reads the runs of the last [days] days from the active [RunRecorder.runsRoot]. */
+    fun load(context: android.content.Context, days: Long = 2, zone: ZoneId = ZoneId.systemDefault()): List<DailyAppSummary> =
+        loadFromRunsRoot(RunRecorder.runsRoot(context), days, zone)
+
+    fun loadFromRunsRoot(runsRoot: File, days: Long = 2, zone: ZoneId = ZoneId.systemDefault()): List<DailyAppSummary> {
         val since = LocalDate.now(zone).minusDays(days - 1)
-        val dirs = File(filesDir, "collector_runs").listFiles { f -> f.isDirectory } ?: return emptyList()
+        val dirs = runsRoot.listFiles { f -> f.isDirectory } ?: return emptyList()
         val rows = dirs.mapNotNull { dir ->
             val file = File(dir, "summary.json")
             if (!file.isFile) null else parse(runCatching { file.readText() }.getOrDefault(""))

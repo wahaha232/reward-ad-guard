@@ -97,13 +97,14 @@ object RunRetention {
      */
     fun prune(context: Context, now: Long = System.currentTimeMillis()): Int {
         var removed = 0
-        val runsRoot = File(context.filesDir, "collector_runs")
+        val runsRoot = RunRecorder.runsRoot(context)
         val roots = listOf(
             runsRoot,
+            File(context.filesDir, RunRecorder.RUNS_DIR_NAME),
             File(context.filesDir, "collector-snapshots"),
             File(context.cacheDir, "exports"),
             File(context.cacheDir, TelegramReporter.CACHE_DIR)
-        )
+        ).distinctBy { it.absolutePath }
         val kept = mutableListOf<Entry>()
         for (root in roots) {
             val entries = root.listFiles() ?: continue
@@ -227,7 +228,7 @@ object TelegramReporter {
         val prefs = context.getSharedPreferences(TELEGRAM_PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (!isSendDue(prefs.getLong(KEY_LAST_SENT, 0L), now)) return
-        val runs = pendingRuns(File(context.filesDir, "collector_runs"), now = now)
+        val runs = pendingRuns(RunRecorder.runsRoot(context), now = now)
         if (runs.isEmpty()) return
         val zip = zipRuns(context, runs) ?: return
         val messageId = sendDocument(config, zip, caption(runs))

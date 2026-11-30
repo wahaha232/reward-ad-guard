@@ -52,6 +52,5 @@
 - 安裝前先確認沒有收取在跑：`files/collector_runs/` 最新那一輪沒有 `summary.json`，就代表還在進行中。
 - debug 指令：`adb shell am start -n com.rewardadguard.app/com.rewardadguard.app.debug.DebugTestActivity -f 0x10008000 --es cmd <指令>`
   （`collector_run --es apps bitwalk --es dryrun true`、`collector_stop`、`collector_resume`、`dump_state`…，詳見 DebugTestActivity.kt）。**不要加 `-S`**。
-- 收取紀錄：`adb exec-out run-as com.rewardadguard.app tar -cf - files/collector_runs > runs.tar`
-  （中文用 tar 抓才不會亂碼）。
+- 收取紀錄（正式版免 `run-as`）：`adb pull /sdcard/Android/data/com.rewardadguard.app/files/collector_runs .`
 - 改完要在手機實測通過，才推送或發行。

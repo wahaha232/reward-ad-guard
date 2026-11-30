@@ -28,7 +28,7 @@ class RunRecorder(
 
     private val timestamp = java.time.LocalDateTime.now().format(RUN_STAMP)
     private val startedAt = System.currentTimeMillis()
-    val runDir: File = File(context.filesDir, "collector_runs/run_$timestamp")
+    val runDir: File = File(runsRoot(context), "run_$timestamp")
     private val shotsDir = File(runDir, "shots")
     private val eventsFile = File(runDir, "events.jsonl")
     private val consoleFile = File(runDir, "console.log")
@@ -165,6 +165,19 @@ class RunRecorder(
         }
         builder.append('"')
         return builder.toString()
+    }
+
+    companion object {
+        const val RUNS_DIR_NAME = "collector_runs"
+
+        /**
+         * Directory where `run_*` folders live. Prefers app-specific external
+         * storage (`/sdcard/Android/data/<pkg>/files/collector_runs`) so release
+         * builds stay readable via `adb pull` without `run-as` and without extra
+         * storage permissions; falls back to internal `filesDir` when unavailable.
+         */
+        fun runsRoot(context: Context): File =
+            File(context.getExternalFilesDir(null) ?: context.filesDir, RUNS_DIR_NAME)
     }
 }
 
