@@ -31,16 +31,17 @@
 
 ## 提交與發行
 
-- 最終 commit：`__COMMIT__`
-- GitHub Release：`__RELEASE_URL__`（`v1.2.61`）
-- APK：`dist/RewardAdGuard-v1.2.61.apk`（`app/build/outputs/apk/release/reward-ad-guard-release.apk`），共用正式金鑰簽章。
+- 最終 commit：`aa29b32`（main）
+- GitHub Release：https://github.com/wahaha232/reward-ad-guard/releases/tag/v1.2.61 （`v1.2.61`）
+- APK：`dist/RewardAdGuard-v1.2.61.apk`（15,694,145 bytes；`app/build/outputs/apk/release/reward-ad-guard-release.apk`），共用正式金鑰簽章。
+- APK 已上傳 Release，Owner 用 App 內「雲端更新」安裝即可。
 
 ## 沒做到或不確定的地方
 
 - 灰色門檻（飽和度 ≤ 0.15、灰色比例 ≥ 0.5、亮度 0.35～0.94）只用合成像素 fixture 驗證；repo 是公開的，手機截圖（含個人頭像）沒有進 repo，也沒有連手機實測（本次擁有者豁免）。若真機灰底偏亮（例如 #F2F2F2）或橘色偏淡，可能出現漏擋或誤擋。
 - 未實作「跨捲動仍能擋同一顆按鈕」的 deadTargets key（文字＋同列卡片標題）。因為灰色規則已在挑選階段直接排除，不再需要點下去才知道；但若灰色判斷失準，同一顆按鈕捲動後仍可能被重點一次。
 - 晚到確認框依賴 `isDialog` 的獎勵錨點（恭喜／成功／已獲得／獲得獎勵…）。若 HAHAGO 的「確認」框完全沒有這類錨點文字，仍會以 `changed` 收場（不會誤計，但會漏計）。
-- `assembleRelease` 沒有在本機直接以 gradlew 指令執行（全域權限規則擋下 `gradlew assemble*`）；改由 `TOOLS/release.sh` 內建的 assembleRelease 完成，簽章檢查通過才建立 Release。
+- `assembleRelease` 沒有以 gradlew 直接執行（全域權限規則擋下 `gradlew assemble*`）；改由 `TOOLS/release.sh` 內建的 assembleRelease 完成，建置成功且簽章檢查（SHA-256 `49bde8…`）通過後才建立 Release。
 - 本機沒有 `D:\Claude\scratch\raglogs_20261202\x\` 可對照，修正依提示詞描述的紀錄進行。
 
 ## 下次看手機紀錄要驗證
