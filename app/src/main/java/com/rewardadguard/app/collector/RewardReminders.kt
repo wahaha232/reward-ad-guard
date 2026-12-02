@@ -36,17 +36,26 @@ object RewardReminders {
     private const val TAG = "RewardReminders"
     private const val PREFS = "collector_reminders"
     private const val KEY_ENTRIES = "entries"
+    private const val KEY_CZ_LUCKY_NOTIFY = "cashzine_lucky_notify"
     const val ACTION_ALARM = "com.rewardadguard.app.collector.REMINDER_ALARM"
     const val ACTION_COLLECT = "com.rewardadguard.app.collector.REMINDER_COLLECT"
+    const val ACTION_LUCKY_ALARM = "com.rewardadguard.app.collector.CASHZINE_LUCKY_ALARM"
+    const val ACTION_LUCKY_COLLECT = "com.rewardadguard.app.collector.CASHZINE_LUCKY_COLLECT"
     private const val EXTRA_ID = "entry_id"
     private const val EXTRA_APPS = "apps"
+    private const val EXTRA_LUCKY_SESSION = "lucky_session"
+    private const val EXTRA_LUCKY_ONLY = "lucky_only"
 
     const val CHANNEL_ID = "collector_reminder"
     const val NOTIFICATION_ID = 4204
     const val SCAN_NOTIFICATION_ID = 4205
+    const val LUCKY_NOTIFICATION_ID = 4206
 
     private val _entries = MutableStateFlow<List<ScheduleEntry>>(emptyList())
     val entries: StateFlow<List<ScheduleEntry>> = _entries.asStateFlow()
+
+    private val _cashzineLuckyNotify = MutableStateFlow(true)
+    val cashzineLuckyNotify: StateFlow<Boolean> = _cashzineLuckyNotify.asStateFlow()
 
     @Volatile
     private var loaded = false
@@ -59,6 +68,7 @@ object RewardReminders {
         synchronized(this) {
             if (loaded) return
             _entries.value = ScheduleMath.decode(prefs(context).getString(KEY_ENTRIES, null))
+            _cashzineLuckyNotify.value = prefs(context).getBoolean(KEY_CZ_LUCKY_NOTIFY, true)
             loaded = true
         }
     }
@@ -80,9 +90,17 @@ object RewardReminders {
         reschedule(context)
     }
 
+    fun setCashzineLuckyNotify(context: Context, enabled: Boolean) {
+        load(context)
+        prefs(context).edit().putBoolean(KEY_CZ_LUCKY_NOTIFY, enabled).apply()
+        _cashzineLuckyNotify.value = enabled
+        rescheduleCashzineLucky(context)
+    }
+
     /** Sets (or cancels) the single alarm for the earliest enabled reminder. */
     fun reschedule(context: Context) {
         load(context)
+        rescheduleCashzineLucky(context)
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(context, ReminderAlarmReceiver::class.java).setAction(ACTION_ALARM)
         val next = ScheduleMath.nextDue(_entries.value, System.currentTimeMillis())
@@ -109,6 +127,92 @@ object RewardReminders {
         val entry = _entries.value.firstOrNull { it.id == entryId && it.enabled }
         if (entry != null) notifyReset(context, entry)
         reschedule(context)
+    }
+
+    /** Schedules (or cancels) the next CASHZINE Lucky Draw session alarm (05/11/16/20). */
+    fun rescheduleCashzineLucky(context: Context) {
+        load(context)
+        val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+        val base = Intent(context, ReminderAlarmReceiver::class.java).setAction(ACTION_LUCKY_ALARM)
+        if (!_cashzineLuckyNotify.value) {
+            alarms.cancel(
+                PendingIntent.getBroadcast(
+                    context, 10, base, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            return
+        }
+        val (session, at) = CashzineRules.nextLuckySessionMillis(System.currentTimeMillis())
+        base.putExtra(EXTRA_LUCKY_SESSION, CashzineRules.luckySessionLabel(session))
+        val operation = PendingIntent.getBroadcast(
+            context, 10, base, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
+            } else {
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
+            }
+        }.onFailure { Log.w(TAG, "cashzine lucky alarm not set", it) }
+    }
+
+    internal fun onLuckyAlarm(context: Context, sessionLabel: String?) {
+        load(context)
+        if (_cashzineLuckyNotify.value) {
+            notifyCashzineLucky(context, sessionLabel ?: "幸運轉盤")
+        }
+        rescheduleCashzineLucky(context)
+    }
+
+    /** Sends the CASHZINE Lucky Draw session notification with quick-collect actions. */
+    fun notifyCashzineLucky(context: Context, sessionLabel: String) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        ensureChannel(manager)
+        val open = PendingIntent.getActivity(
+            context, 11,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val luckyOnly = PendingIntent.getBroadcast(
+            context, 12,
+            Intent(context, ReminderAlarmReceiver::class.java)
+                .setAction(ACTION_LUCKY_COLLECT)
+                .putExtra(EXTRA_LUCKY_ONLY, true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val fullCashzine = PendingIntent.getBroadcast(
+            context, 13,
+            Intent(context, ReminderAlarmReceiver::class.java)
+                .setAction(ACTION_LUCKY_COLLECT)
+                .putExtra(EXTRA_LUCKY_ONLY, false),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val body = "本時段（$sessionLabel）10 次免費抽獎已開放，點擊下方可直接開始收取。"
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("CASHZINE 幸運轉盤開放了（$sessionLabel）")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(open)
+            .addAction(0, "立即轉盤", luckyOnly)
+            .addAction(0, "全收 CASHZINE", fullCashzine)
+            .setAutoCancel(true)
+        runCatching { manager.notify(LUCKY_NOTIFICATION_ID, builder.build()) }
+    }
+
+    internal fun collectCashzineLucky(context: Context, luckyOnly: Boolean) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(LUCKY_NOTIFICATION_ID)
+        val service = RewardAdAccessibilityService.instance
+        val error = if (service == null) {
+            "無障礙服務尚未就緒"
+        } else {
+            if (luckyOnly) CashzineRunOptions.steps = setOf("lucky") else CashzineRunOptions.clear()
+            CollectorController.start(service, listOf(CollectorProfiles.CASHZINE), CollectorLimits.UNLIMITED, dryRun = false)
+        }
+        if (error != null) {
+            CashzineRunOptions.clear()
+            android.widget.Toast.makeText(context, "無法開始收取：$error", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun ensureChannel(manager: NotificationManager) {
@@ -212,6 +316,8 @@ object RewardReminders {
 
     internal fun entryId(intent: Intent) = intent.getLongExtra(EXTRA_ID, -1L)
     internal fun apps(intent: Intent): String? = intent.getStringExtra(EXTRA_APPS)
+    internal fun luckySession(intent: Intent): String? = intent.getStringExtra(EXTRA_LUCKY_SESSION)
+    internal fun luckyOnly(intent: Intent): Boolean = intent.getBooleanExtra(EXTRA_LUCKY_ONLY, true)
 }
 
 /** The reminder's alarm and its notification button. */
@@ -221,6 +327,8 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         when (intent.action) {
             RewardReminders.ACTION_ALARM -> RewardReminders.onAlarm(app, RewardReminders.entryId(intent))
             RewardReminders.ACTION_COLLECT -> RewardReminders.collectNow(app, RewardReminders.apps(intent))
+            RewardReminders.ACTION_LUCKY_ALARM -> RewardReminders.onLuckyAlarm(app, RewardReminders.luckySession(intent))
+            RewardReminders.ACTION_LUCKY_COLLECT -> RewardReminders.collectCashzineLucky(app, RewardReminders.luckyOnly(intent))
         }
     }
 }

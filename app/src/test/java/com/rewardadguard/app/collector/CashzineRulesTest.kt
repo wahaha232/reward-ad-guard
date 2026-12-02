@@ -187,7 +187,19 @@ class CashzineRulesTest {
         )
         assertEquals("Watch Now", CashzineRules.shortsEntry(offer)!!.text)
         assertNotNull(CashzineRules.shortsClaim(snap(b("Claim", 900, 300, 1100, 360))))
+        assertNotNull(CashzineRules.shortsClaim(snap(b("Claim Reward", 950, 2260, 1180, 2340))))
+        // On the Shorts drama list (bottom bar + Hot drama recommendations), ignore stray Claim Reward nodes.
+        assertNull(
+            CashzineRules.shortsClaim(
+                snap(
+                    *bottomBar,
+                    b("Hot drama recommendations", 100, 1270, 750, 1330),
+                    b("Claim Reward", 950, 2260, 1180, 2340)
+                )
+            )
+        )
         assertNull(CashzineRules.shortsClaim(snap(b("Claimed", 900, 300, 1100, 360))))
+        assertTrue(CashzineRules.earnPanel(snap(b("Earned by Watching Shorts", 100, 1000, 700, 1060))))
     }
 
     @Test
@@ -211,6 +223,26 @@ class CashzineRulesTest {
     }
 
     @Test
+    fun shortsStopsAtTheDailyCap() {
+        assertFalse(CashzineRules.shortsCapReached(0))
+        assertFalse(CashzineRules.shortsCapReached(899))
+        assertTrue(CashzineRules.shortsCapReached(900))
+        assertTrue(CashzineRules.shortsCapReached(910))
+    }
+
+    @Test
+    fun shotPolicyZeroGapSavesEveryCashzineShotWhileDefaultThrottles() {
+        val czPolicy = ShotPolicy(gapMillis = 0L)
+        assertTrue(czPolicy.shouldSave("cz_checkin_claimed", 1_000L))
+        assertTrue(czPolicy.shouldSave("cz_watch60_claimed", 2_000L))
+        assertTrue(czPolicy.shouldSave("cz_coin_claimed", 3_000L))
+
+        val defaultPolicy = ShotPolicy()
+        assertTrue(defaultPolicy.shouldSave("other_claimed", 1_000L))
+        assertFalse(defaultPolicy.shouldSave("other2_claimed", 2_000L))
+    }
+
+    @Test
     fun luckySessions() {
         assertTrue(CashzineRules.luckySessionOpen(5))
         assertTrue(CashzineRules.luckySessionOpen(9))
@@ -222,6 +254,21 @@ class CashzineRulesTest {
         assertTrue(CashzineRules.luckySessionOpen(23))
         assertFalse(CashzineRules.luckySessionOpen(0))
         assertFalse(CashzineRules.luckySessionOpen(4))
+    }
+
+    @Test
+    fun nextLuckySessionNotificationTimes() {
+        val zone = java.time.ZoneId.of("Asia/Taipei")
+        fun at(day: Int, hour: Int, min: Int): Long =
+            java.time.LocalDateTime.of(2026, 12, day, hour, min).atZone(zone).toInstant().toEpochMilli()
+
+        assertEquals((5 to 10) to at(3, 5, 0), CashzineRules.nextLuckySessionMillis(at(3, 4, 30), zone))
+        assertEquals((11 to 15) to at(3, 11, 0), CashzineRules.nextLuckySessionMillis(at(3, 5, 0), zone))
+        assertEquals((11 to 15) to at(3, 11, 0), CashzineRules.nextLuckySessionMillis(at(3, 10, 30), zone))
+        assertEquals((16 to 19) to at(3, 16, 0), CashzineRules.nextLuckySessionMillis(at(3, 15, 0), zone))
+        assertEquals((20 to 24) to at(3, 20, 0), CashzineRules.nextLuckySessionMillis(at(3, 19, 59), zone))
+        assertEquals((5 to 10) to at(4, 5, 0), CashzineRules.nextLuckySessionMillis(at(3, 20, 0), zone))
+        assertEquals("05:00–10:00", CashzineRules.luckySessionLabel(5 to 10))
     }
 
     @Test
@@ -237,6 +284,61 @@ class CashzineRulesTest {
         assertNotNull(CashzineRules.goButton(s))
         val split = snap(b("Remaining Chances:", 200, 650, 600, 690), b("0", 620, 650, 660, 690))
         assertEquals(0, CashzineRules.remainingChances(split))
+    }
+
+    @Test
+    fun wheelGoOcrSlipAndFallback() {
+        val ocrSlip = snap(
+            b("Spinning Wheel", 450, 130, 800, 200),
+            b("Remaining Chances: 10", 200, 880, 900, 940),
+            b("G0", 560, 1590, 660, 1680)
+        )
+        assertNotNull(CashzineRules.goButton(ocrSlip))
+
+        // 2026-12-02 21:54:43: OCR missed "GO" while Loading bar was visible.
+        val missingGo = snap(
+            b("Spinning Wheel", 450, 130, 800, 200),
+            b("Remaining Chances: 10", 350, 880, 870, 940),
+            b("Remaining Chances for Doubling: 0", 250, 950, 970, 1000),
+            b("Event Description", 400, 2260, 820, 2320)
+        )
+        assertNull(CashzineRules.goButton(missingGo))
+        val fallback = CashzineRules.goButtonFallback(missingGo)!!
+        assertEquals("go_fallback", fallback.source)
+        assertEquals(610, fallback.centerX)
+        assertTrue(fallback.centerY in 1550..1700)
+
+        // Not on wheel: no fallback.
+        assertNull(CashzineRules.goButtonFallback(snap(*bottomBar)))
+    }
+
+    @Test
+    fun shortsAndBookCandidatesPreferMiddleColumn() {
+        // 2026-12-02 22:07:05: left poster was covered by FloatingControls.
+        val shorts = snap(
+            *bottomBar,
+            b("Hot drama recommendations", 100, 1270, 750, 1330),
+            b("Possessive Husband", 40, 1900, 360, 1960),
+            b("My Billionaire Puppy", 440, 1900, 780, 1960),
+            b("Billion Baby's Unlikely Queen", 840, 1900, 1180, 1960)
+        )
+        val shortsCandidates = CashzineRules.shortsPlayCandidates(shorts)
+        assertEquals(3, shortsCandidates.size)
+        assertEquals("My Billionaire Puppy", shortsCandidates[0].text)
+        assertEquals("Billion Baby's Unlikely Queen", shortsCandidates[1].text)
+        assertEquals("Possessive Husband", shortsCandidates[2].text)
+
+        val home = snap(
+            b("Editor's Choice", 40, 1010, 400, 1080),
+            b("UNTOLD TRUTH", 40, 1900, 340, 1960),
+            b("My Masters and I", 440, 1900, 780, 1960),
+            b("The Misjudged Alpha", 840, 1900, 1180, 1960)
+        )
+        val bookCandidates = CashzineRules.bookCoverCandidates(home)
+        assertEquals(3, bookCandidates.size)
+        assertEquals("My Masters and I", bookCandidates[0].text)
+        assertEquals("The Misjudged Alpha", bookCandidates[1].text)
+        assertEquals("UNTOLD TRUTH", bookCandidates[2].text)
     }
 
     @Test

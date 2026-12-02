@@ -79,6 +79,15 @@ object CashzineRules {
     /** Today's reading coins reach the cap: nothing more to read for. */
     fun readingCapReached(coinsToday: Int): Boolean = coinsToday >= READING_DAILY_CAP
 
+    /**
+     * Shorts (Watch Video) pays 900 coins a day in tiers (plus extra rewards
+     * on the Offer card).
+     */
+    const val SHORTS_DAILY_CAP = 900
+
+    /** Today's shorts tier coins reach the 900 cap. */
+    fun shortsCapReached(coinsToday: Int): Boolean = coinsToday >= SHORTS_DAILY_CAP
+
     /** One +60 ad per hour (the button turns into a 59:59 countdown). */
     const val WATCH_COOLDOWN_MILLIS = 60L * 60L * 1000L
 
@@ -284,6 +293,29 @@ object CashzineRules {
 
     fun luckySessionOpen(hour: Int): Boolean = LUCKY_SESSIONS.any { (from, to) -> hour in from until to }
 
+    /** Formatted label for a Lucky Draw session, e.g. `05:00–10:00`. */
+    fun luckySessionLabel(session: Pair<Int, Int>): String =
+        "%02d:00–%02d:00".format(java.util.Locale.US, session.first, session.second)
+
+    /**
+     * Next Lucky Draw session start strictly after [nowMillis] in [zone]:
+     * 05:00, 11:00, 16:00, 20:00 (wrapping to 05:00 the next day after 20:00).
+     */
+    fun nextLuckySessionMillis(
+        nowMillis: Long,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    ): Pair<Pair<Int, Int>, Long> {
+        val now = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone)
+        val today = now.toLocalDate()
+        for (session in LUCKY_SESSIONS) {
+            val candidate = today.atTime(session.first, 0).atZone(zone).toInstant().toEpochMilli()
+            if (candidate > nowMillis) return session to candidate
+        }
+        val first = LUCKY_SESSIONS.first()
+        val tomorrow = today.plusDays(1).atTime(first.first, 0).atZone(zone).toInstant().toEpochMilli()
+        return first to tomorrow
+    }
+
     /**
      * The "Go get it now" button of the "Spin to win lucky draw" row on Offer.
      * The title itself does nothing when tapped (run 2026-11-24 13:26), so
@@ -332,10 +364,40 @@ object CashzineRules {
             ?.text?.trim()?.toIntOrNull()
     }
 
-    /** The wheel's centre "GO". */
-    fun goButton(snapshot: Snapshot): Target? =
+    /** The wheel's centre "GO" (exact match, then common OCR slips in the wheel area). */
+    fun goButton(snapshot: Snapshot): Target? {
         exact(snapshot, "GO") { it.centerY in (snapshot.height * 0.25).toInt()..(snapshot.height * 0.85).toInt() }
-            ?.target("go")
+            ?.let { return it.target("go") }
+        return snapshot.boxes.firstOrNull {
+            val v = loose(it.text)
+            (v == "g0" || v == "6o" || v == "go0" || v == "gO".lowercase()) &&
+                it.bounds.centerX in (snapshot.width * 0.35).toInt()..(snapshot.width * 0.65).toInt() &&
+                it.bounds.centerY in (snapshot.height * 0.35).toInt()..(snapshot.height * 0.80).toInt()
+        }?.target("go")
+    }
+
+    /**
+     * Fallback tap point for the wheel's centre "GO" when the wheel page is
+     * confirmed open (`onWheel`) but OCR missed the graphic "GO" text (observed
+     * 2026-12-02 21:54:43 on 1220x2712: GO sits at x=50%, y=60.5%, midpoint
+     * between "Remaining Chances" and the lower "Event Description" heading).
+     */
+    fun goButtonFallback(snapshot: Snapshot): Target? {
+        if (!onWheel(snapshot) || snapshot.width <= 0 || snapshot.height <= 0) return null
+        val cx = snapshot.width / 2
+        val chances = snapshot.boxes
+            .filter { "remainingchances" in loose(it.text) && it.bounds.bottom < snapshot.height * 0.48 }
+            .maxByOrNull { it.bounds.bottom }
+        val desc = snapshot.boxes
+            .filter { "eventdescription" in loose(it.text) && it.bounds.top > snapshot.height * 0.70 }
+            .minByOrNull { it.bounds.top }
+        val cy = if (chances != null && desc != null) {
+            (chances.bounds.bottom + desc.bounds.top) / 2
+        } else {
+            (snapshot.height * 0.605).toInt()
+        }
+        return Target("[GO]", Box(cx - 40, cy - 40, cx + 40, cy + 40), 50, "go_fallback")
+    }
 
     sealed class DrawResult {
         /** "the gift package is empty" / any prize; [close] leaves the result. */
@@ -402,6 +464,41 @@ object CashzineRules {
         return Target(title.text, Box(title.bounds.left, y - 20, title.bounds.right, y + 20), 100, "book_cover")
     }
 
+    /**
+     * Book covers under "Editor's Choice" across all three columns, ordered
+     * middle -> right -> left so taps stay clear of the floating controls panel
+     * docked on the left edge.
+     */
+    fun bookCoverCandidates(snapshot: Snapshot): List<Target> {
+        val choice = box(snapshot) { it == "editorschoice" } ?: return emptyList()
+        return gridPosterCandidates(snapshot, choice.bounds.bottom, minLen = 4, source = "book_cover")
+    }
+
+    private fun gridPosterCandidates(snapshot: Snapshot, headerBottom: Int, minLen: Int, source: String): List<Target> {
+        val w = snapshot.width
+        val h = snapshot.height
+        val columns = listOf(
+            (w * 0.34).toInt()..(w * 0.68).toInt(), // middle: clear of left overlay & right money bag
+            (w * 0.68).toInt()..w,                  // right
+            0..(w * 0.34).toInt()                   // left
+        )
+        val out = ArrayList<Target>()
+        for (col in columns) {
+            val title = snapshot.boxes
+                .filter {
+                    it.bounds.top > headerBottom + h * 0.08 &&
+                        it.bounds.centerX in col &&
+                        it.bounds.bottom < h * 0.86 &&
+                        loose(it.text).length >= minLen && !avoided(it.text)
+                }
+                .minByOrNull { it.bounds.top } ?: continue
+            val y = title.bounds.top - (h * 0.05).toInt()
+            if (y <= headerBottom) continue
+            out.add(Target(title.text, Box(title.bounds.left, y - 20, title.bounds.right, y + 20), 100, source))
+        }
+        return out
+    }
+
     // ------------------------------------------------------------ shorts
 
     /** "Watch Now" of "Earned by Watching Shorts" on Offer (Daily tasks). */
@@ -424,18 +521,23 @@ object CashzineRules {
      * the drama last watched, and "Hot drama recommendations" posters. Playing
      * needs "Continue", else the first poster under the recommendations.
      */
-    fun shortsPlay(snapshot: Snapshot): Target? {
-        exact(snapshot, "Continue") { it.bottom < snapshot.height * 0.90 }?.let { return it.target("shorts_continue") }
-        val hot = box(snapshot) { "hotdramarecommendations" in it } ?: return null
-        val title = snapshot.boxes
-            .filter {
-                it.bounds.top > hot.bounds.bottom + snapshot.height * 0.08 && it.bounds.centerX < snapshot.width * 0.36 &&
-                    it.bounds.bottom < snapshot.height * 0.86 && loose(it.text).length >= 3 && !avoided(it.text)
-            }
-            .minByOrNull { it.bounds.top } ?: return null
-        val y = title.bounds.top - (snapshot.height * 0.05).toInt()
-        if (y <= hot.bounds.bottom) return null
-        return Target(title.text, Box(title.bounds.left, y - 20, title.bounds.right, y + 20), 100, "shorts_poster")
+    fun shortsPlay(snapshot: Snapshot): Target? = shortsPlayCandidates(snapshot).firstOrNull()
+
+    /**
+     * Candidate tap targets to start a drama from the Shorts list: "Continue"
+     * first, then posters under "Hot drama recommendations" ordered middle ->
+     * right -> left so taps avoid the floating controls panel on the left edge
+     * (2026-12-02 22:07:05: left poster at x=247, y=1797 was covered).
+     */
+    fun shortsPlayCandidates(snapshot: Snapshot): List<Target> {
+        val out = ArrayList<Target>()
+        exact(snapshot, "Continue") { it.bottom < snapshot.height * 0.90 }
+            ?.let { out.add(it.target("shorts_continue")) }
+        val hot = box(snapshot) { "hotdramarecommendations" in it }
+        if (hot != null) {
+            out.addAll(gridPosterCandidates(snapshot, hot.bounds.bottom, minLen = 3, source = "shorts_poster"))
+        }
+        return out
     }
 
     /** The Shorts tab's list (not the player): its bottom bar and the drama list. */
@@ -444,14 +546,17 @@ object CashzineRules {
 
     /**
      * A reward to claim while watching shorts: "Claim" / "Claim now" /
-     * "Collect" anywhere on the shorts screen (its layout is not known yet).
+     * "Claim Reward" / "Collect" / "Receive" on the shorts player screen.
+     * Ignored on the Shorts drama list (its bottom bar is up).
      */
-    fun shortsClaim(snapshot: Snapshot): Target? =
-        snapshot.boxes.firstOrNull {
+    fun shortsClaim(snapshot: Snapshot): Target? {
+        if (onShortsList(snapshot)) return null
+        return snapshot.boxes.firstOrNull {
             val v = loose(it.text)
-            (v == "claim" || v == "claimnow" || v == "collect" || v == "receive") &&
+            (v == "claim" || v == "claimnow" || v == "claimreward" || v == "collect" || v == "receive") &&
                 it.bounds.top > snapshot.height * 0.05 && it.bounds.bottom < snapshot.height * 0.95
         }?.target("shorts_claim")
+    }
 
     /** NovelDetail's "Start Reading" / "Continue Reading". */
     fun startReadingButton(snapshot: Snapshot): Target? =
@@ -498,8 +603,11 @@ object CashzineRules {
             .mapNotNull { Regex("^\\+\\s*(\\d{1,4})$").matchEntire(it.text.trim())?.groupValues?.get(1)?.toIntOrNull() }
             .maxOrNull()
 
-    /** The "Earn coins daily" panel the reader's Claim opens. */
-    fun earnPanel(snapshot: Snapshot): Boolean = "earncoinsdaily" in snapshot.looseText
+    /** The "Earn coins daily" / Shorts tier panel that Claim opens. */
+    fun earnPanel(snapshot: Snapshot): Boolean {
+        val text = snapshot.looseText
+        return "earncoinsdaily" in text || "earnedbywatchingshorts" in text
+    }
 
     /**
      * The tier ready to claim: a "Claim" label inside the tier row (not the

@@ -168,6 +168,7 @@ fun ReminderSection() {
     val context = LocalContext.current
     LaunchedEffect(Unit) { RewardReminders.load(context) }
     val entries by RewardReminders.entries.collectAsState()
+    val luckyNotify by RewardReminders.cashzineLuckyNotify.collectAsState()
     var editing by remember { mutableStateOf<ScheduleEntry?>(null) }
 
     Card(Modifier.fillMaxWidth()) {
@@ -177,6 +178,26 @@ fun ReminderSection() {
                 "到了設定的時間就推播通知，按通知上的「開始收取」直接收這些 App。多數 App 在午夜 00:00 重置。",
                 style = MaterialTheme.typography.bodySmall
             )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("CASHZINE 幸運轉盤推播", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "每日 05:00、11:00、16:00、20:00 開放時推送通知（每時段 10 次）",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = luckyNotify,
+                    onCheckedChange = { RewardReminders.setCashzineLuckyNotify(context, it) }
+                )
+            }
             if (entries.isEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text("尚未設定提醒", style = MaterialTheme.typography.bodySmall)

@@ -37,7 +37,9 @@ class RunRecorder(
     private val consoleWriter: BufferedWriter
     private var shotCount = 0
     private var closed = false
-    private val shotPolicy = ShotPolicy()
+    private val shotPolicy = ShotPolicy(
+        gapMillis = if (profile.cashzineMode) 0L else ShotPolicy.ROUTINE_GAP_MILLIS
+    )
 
     init {
         runDir.mkdirs()
@@ -70,6 +72,16 @@ class RunRecorder(
             eventWriter.write(toJson(record))
             eventWriter.newLine()
             eventWriter.flush()
+        }
+        if (profile.cashzineMode && action !in CASHZINE_QUIET_ACTIONS) {
+            val detail = buildString {
+                if (!message.isNullOrBlank()) append(message)
+                if (fields.isNotEmpty()) {
+                    if (isNotEmpty()) append(" ")
+                    append(fields.entries.joinToString(" ") { "${it.key}=${it.value}" })
+                }
+            }
+            console(if (detail.isEmpty()) "[cz] $action" else "[cz] $action $detail")
         }
     }
 
@@ -169,6 +181,7 @@ class RunRecorder(
 
     companion object {
         const val RUNS_DIR_NAME = "collector_runs"
+        private val CASHZINE_QUIET_ACTIONS = setOf("capture_begin", "snapshot", "ad_frame", "shot")
 
         /**
          * Directory where `run_*` folders live. Prefers app-specific external
