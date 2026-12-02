@@ -76,7 +76,13 @@ data class Snapshot(
      * reward label inside one is not tappable yet: AHEALTH's 140/160 分鐘
      * 領取 were tapped twice each on 2026-11-16 at 124 minutes.
      */
-    val disabled: List<Box> = emptyList()
+    val disabled: List<Box> = emptyList(),
+    /**
+     * Coarse colour samples of the screenshot, used to tell a greyed-out done
+     * button from a live orange one (HAHAGO 每月任務, 2026-12-02). Null when the
+     * screenshot could not be taken, in which case no colour rule applies.
+     */
+    val shade: ShadeMap? = null
 ) {
 
     /** All box texts; computed once per snapshot (it was rebuilt on every read). */

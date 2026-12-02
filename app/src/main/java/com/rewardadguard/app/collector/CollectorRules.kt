@@ -305,8 +305,10 @@ object CollectorRules {
         snapshot: Snapshot,
         profile: AppProfile,
         attempts: Map<String, Int>,
-        allowed: ((Target, Snapshot) -> Boolean)? = null
-    ): Target? = eligibleRewards(snapshot, profile, attempts, allowed).firstOrNull()
+        allowed: ((Target, Snapshot) -> Boolean)? = null,
+        /** Called for each candidate [AppProfile.skipGreyButtons] rules out. */
+        onGreySkipped: ((Target, GreyVerdict) -> Unit)? = null
+    ): Target? = eligibleRewards(snapshot, profile, attempts, allowed, onGreySkipped).firstOrNull()
 
     /**
      * Every button on this screen the collector would tap, in tap order
@@ -316,7 +318,8 @@ object CollectorRules {
         snapshot: Snapshot,
         profile: AppProfile,
         attempts: Map<String, Int> = emptyMap(),
-        allowed: ((Target, Snapshot) -> Boolean)? = null
+        allowed: ((Target, Snapshot) -> Boolean)? = null,
+        onGreySkipped: ((Target, GreyVerdict) -> Unit)? = null
     ): Sequence<Target> = sequence {
         val pageText = snapshot.looseText
         val seen = HashSet<Pair<Int, Int>>()
@@ -352,7 +355,37 @@ object CollectorRules {
                     it.area.toLong() <= maxDisabledArea && it.containsPoint(candidate.centerX, candidate.centerY)
                 }
             ) continue
+            // HAHAGO 每月任務 (2026-12-02): a completed 簽到 keeps its enabled
+            // node and only turns grey, so the pixels are the proof.
+            if (profile.skipGreyButtons) {
+                val verdict = GreyButtons.verdict(snapshot, candidate.bounds)
+                if (verdict != null && verdict.isGrey) {
+                    onGreySkipped?.invoke(target, verdict)
+                    continue
+                }
+            }
             yield(target)
+        }
+    }
+
+    /**
+     * Watches the couple of seconds after a tap that ended "changed": HAHAGO's
+     * reward confirm sheet appears late (2026-11-29 14:27, 每月任務), and the
+     * first look counted both claims as dead targets although the H balance rose.
+     *
+     * Only a reward dialog (an anchor such as 恭喜 plus a confirm button) is
+     * taken as the reward; an ordinary popup (下次再說 / a plain 知道了) has no
+     * anchor and is never counted. At most one confirm per instance.
+     */
+    class LateConfirmWatch(private val profile: AppProfile) {
+        private var handled = false
+
+        fun confirmOn(snapshot: Snapshot): Target? {
+            if (handled) return null
+            if (!isDialog(snapshot, profile)) return null
+            val confirm = findDialogConfirm(snapshot, profile) ?: return null
+            handled = true
+            return confirm
         }
     }
 

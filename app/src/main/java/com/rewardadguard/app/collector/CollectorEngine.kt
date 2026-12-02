@@ -129,6 +129,8 @@ class CollectorEngine(
     private val spotLeadOuts = HashMap<String, Int>()
     /** Per-run no-reward spots for profiles with [AppProfile.skipNoRewardRepeat] (HAHAGO). */
     private val deadTargets = CollectorRules.NoRewardTargetTracker()
+    /** Grey-button skips already recorded this run, so each label is logged once. */
+    private val greyLogged = HashSet<String>()
     private var cleanRestarts = 0
     /** Restarts because no tab could be opened in a whole sweep (2026-11-16). */
     private var tabRestarts = 0
@@ -1017,10 +1019,44 @@ class CollectorEngine(
             // No proof either way (HAHAGO 簽到, AHEALTH 領取 on 2026-11-14):
             // keep the screen so the next analysis can see what the tap did.
             recorder.shot(frame.bitmap, "${label}_changed")
-            return "changed"
+            // HAHAGO 每月任務 (2026-11-29 14:27): the reward's 確認 sheet pops up
+            // a moment after the claim, so "changed" alone lost two rewards.
+            // Release the frame first: the wait takes more screenshots.
+            frame.close()
+            return if (awaitLateConfirm(label)) "confirmed" else "changed"
         } finally {
             frame.close()
         }
+    }
+
+    /**
+     * Watches for the reward confirm that arrives shortly after a tap ended
+     * "changed" (HAHAGO 每月任務), pressing it when it shows. Only a reward
+     * dialog counts; an ordinary popup is left to [dismissPopups].
+     */
+    private suspend fun awaitLateConfirm(label: String): Boolean {
+        val watch = CollectorRules.LateConfirmWatch(profile)
+        val started = activeNow()
+        var index = 0
+        while (awaitRunning() && activeNow() - started < LATE_CONFIRM_WAIT_MILLIS) {
+            delay(LATE_CONFIRM_POLL_MILLIS)
+            val snapshot = readPlain("${label}_late_confirm_${index++}")
+            if (isWrongPackage(snapshot) || CollectorRules.isUserShade(snapshot.foregroundPackage)) continue
+            val confirm = watch.confirmOn(snapshot) ?: continue
+            recorder.event(
+                "confirm_reward",
+                fields = mapOf(
+                    "text" to confirm.text,
+                    "x" to confirm.centerX,
+                    "y" to confirm.centerY,
+                    "late" to true
+                )
+            )
+            actor.tap(confirm.centerX, confirm.centerY)
+            delay(1_000L)
+            return true
+        }
+        return false
     }
 
     // ------------------------------------------------------------ LINE walk
@@ -1030,12 +1066,33 @@ class CollectorEngine(
         profile.adButtonWords.any { TextMatch.normalizeLoose(it) in TextMatch.normalizeLoose(target.text) }
 
     private fun pickReward(snapshot: Snapshot, attempts: Map<String, Int>, tab: String = ""): Target? =
-        CollectorRules.pickReward(snapshot, profile, attempts) { target, screen ->
-            CollectorRules.dropKey(target.text) !in droppedButtons &&
-                (expectsAd(target) || CollectorRules.dropSpot(target) !in droppedSpots) &&
-                (!profile.skipNoRewardRepeat || !deadTargets.isSkipped(tab, target)) &&
-                (!profile.lineRules || LineWalkRules.candidateAllowed(target, screen))
-        }
+        CollectorRules.pickReward(
+            snapshot,
+            profile,
+            attempts,
+            allowed = { target, screen ->
+                CollectorRules.dropKey(target.text) !in droppedButtons &&
+                    (expectsAd(target) || CollectorRules.dropSpot(target) !in droppedSpots) &&
+                    (!profile.skipNoRewardRepeat || !deadTargets.isSkipped(tab, target)) &&
+                    (!profile.lineRules || LineWalkRules.candidateAllowed(target, screen))
+            },
+            onGreySkipped = { target, verdict ->
+                val key = "$tab|${CollectorRules.attemptKey(target)}"
+                if (greyLogged.add(key)) {
+                    recorder.event(
+                        "grey_button_skipped",
+                        fields = mapOf(
+                            "tab" to tab,
+                            "text" to target.text,
+                            "x" to target.centerX,
+                            "y" to target.centerY,
+                            "saturation" to verdict.medianSaturation,
+                            "greyFraction" to verdict.greyFraction
+                        )
+                    )
+                }
+            }
+        )
 
     /**
      * True unless the screen is positively the target app. An unknown
@@ -1141,10 +1198,15 @@ class CollectorEngine(
                 recoverToApp()
                 continue
             }
-            val candidate = CollectorRules.pickReward(snapshot, profile, emptyMap()) { target, shot ->
-                AdStuck.deferId(item.tab, target) == item.id &&
-                    (!profile.lineRules || LineWalkRules.candidateAllowed(target, shot))
-            }
+            val candidate = CollectorRules.pickReward(
+                snapshot,
+                profile,
+                emptyMap(),
+                allowed = { target, shot ->
+                    AdStuck.deferId(item.tab, target) == item.id &&
+                        (!profile.lineRules || LineWalkRules.candidateAllowed(target, shot))
+                }
+            )
             // Handled now either way: it pays again (and is collected with
             // the normal sweeps), or it is gone, or it went to the user.
             deferred.remove(item.id)
@@ -1204,10 +1266,15 @@ class CollectorEngine(
             dismissPopups()
             snapshot = readPlain("deferred_again_${item.tab.ifEmpty { "home" }}")
             if (isWrongPackage(snapshot)) return
-            candidate = CollectorRules.pickReward(snapshot, profile, emptyMap()) { t, shot ->
-                AdStuck.deferId(item.tab, t) == item.id &&
-                    (!profile.lineRules || LineWalkRules.candidateAllowed(t, shot))
-            }
+            candidate = CollectorRules.pickReward(
+                snapshot,
+                profile,
+                emptyMap(),
+                allowed = { t, shot ->
+                    AdStuck.deferId(item.tab, t) == item.id &&
+                        (!profile.lineRules || LineWalkRules.candidateAllowed(t, shot))
+                }
+            )
         }
     }
 
@@ -2034,10 +2101,14 @@ class CollectorEngine(
                     snapshot = readPlain("${label}_recover")
                     if (isWrongPackage(snapshot)) break
                 }
-                pages += CollectorRules.eligibleRewards(snapshot, profile) { target, screen ->
-                    CollectorRules.dropKey(target.text) !in droppedButtons &&
-                        (!profile.lineRules || LineWalkRules.candidateAllowed(target, screen))
-                }.toList()
+                pages += CollectorRules.eligibleRewards(
+                    snapshot,
+                    profile,
+                    allowed = { target, screen ->
+                        CollectorRules.dropKey(target.text) !in droppedButtons &&
+                            (!profile.lineRules || LineWalkRules.candidateAllowed(target, screen))
+                    }
+                ).toList()
                 if (scroll == null || pages.size > scroll.pages) break
                 if (!scrollPage(scroll, snapshot)) break
                 delay(1_200L)
@@ -3857,6 +3928,9 @@ class CollectorEngine(
         private const val INFO_DIALOG_RETRIES = 1
         private const val INFO_RETRY_WAIT_MILLIS = 8_000L
         private const val AFTER_REWARD_DELAY_MILLIS = 1_200L
+        /** A "changed" tap may show its reward confirm a moment later (HAHAGO). */
+        private const val LATE_CONFIRM_WAIT_MILLIS = 3_000L
+        private const val LATE_CONFIRM_POLL_MILLIS = 500L
         private const val AD_END_GRACE_MILLIS = 4_000L
         private const val MINTEGRAL_PLACEHOLDER_WAIT_MILLIS = 5_000L
         private const val MAX_CONSECUTIVE_NO_FILL = 3

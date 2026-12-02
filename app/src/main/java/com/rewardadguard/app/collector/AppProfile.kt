@@ -103,7 +103,13 @@ data class AppProfile(
      * for HAHAGO (2026-11-26: completed grey 簽到 / 2k / 4k buttons do not set
      * !isEnabled and were tapped 15-20 times per run).
      */
-    val skipNoRewardRepeat: Boolean = false
+    val skipNoRewardRepeat: Boolean = false,
+    /**
+     * Skip reward labels whose button background is grey (done): HAHAGO's
+     * 每月任務 page keeps 簽到 / 前往 enabled as nodes and only greys the pill
+     * (2026-12-02). Off by default so other apps' grey handling is unchanged.
+     */
+    val skipGreyButtons: Boolean = false
 ) {
 
     fun scaledTabPoint(tab: String, screenWidth: Int, screenHeight: Int): Pair<Int, Int>? {
@@ -297,7 +303,10 @@ object CollectorProfiles {
         adTimeoutMillis = 100_000L,
         maxRewards = 12,
         maxRepeatPerTarget = 2,
-        skipNoRewardRepeat = true
+        skipNoRewardRepeat = true,
+        // 每月任務 (2026-12-02): the completed 簽到 pill is grey, yet its node
+        // still says enabled and was tapped 9 times in one run.
+        skipGreyButtons = true
     )
 
     val LINE_WALK = AppProfile(

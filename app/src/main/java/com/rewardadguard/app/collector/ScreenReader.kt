@@ -23,6 +23,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 
 /** A screenshot plus how long taking it took, or why it failed. */
 data class ScreenCapture(val bitmap: Bitmap?, val elapsedMillis: Long, val error: String?)
@@ -175,9 +176,41 @@ class ScreenReader(private val service: AccessibilityService) {
             boxes = FloatingControls.withoutPanel(nodes + ocrBoxes),
             ocrMillis = ocrMillis,
             ocrError = ocrError,
-            disabled = disabledNodes
+            disabled = disabledNodes,
+            // One coarse HSV sample per grid cell: enough to tell a grey done
+            // button from an orange one without keeping another bitmap.
+            shade = bitmap?.let { sampleShade(it) }
         )
         return ScreenReading(snapshot, bitmap)
+    }
+
+    /** Samples [bitmap] every [ShadeMap.DEFAULT_STEP] pixels, one screen row at a time. */
+    private fun sampleShade(bitmap: Bitmap): ShadeMap {
+        val step = ShadeMap.DEFAULT_STEP
+        val width = bitmap.width
+        val height = bitmap.height
+        val columns = (width + step - 1) / step
+        val rows = (height + step - 1) / step
+        val saturation = ByteArray(columns * rows)
+        val value = ByteArray(columns * rows)
+        val rowPixels = IntArray(width)
+        for (row in 0 until rows) {
+            val y = minOf(row * step, height - 1)
+            bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
+            for (column in 0 until columns) {
+                val color = rowPixels[minOf(column * step, width - 1)]
+                val r = (color shr 16) and 0xFF
+                val g = (color shr 8) and 0xFF
+                val b = color and 0xFF
+                val hi = maxOf(r, maxOf(g, b))
+                val lo = minOf(r, minOf(g, b))
+                val hsvSaturation = if (hi == 0) 0.0 else (hi - lo).toDouble() / hi
+                val index = row * columns + column
+                saturation[index] = (hsvSaturation * 255.0).roundToInt().toByte()
+                value[index] = hi.toByte()
+            }
+        }
+        return ShadeMap(width, height, step, saturation, value)
     }
 
     /** [readDetailed] and frees the screenshot; use this on the production path. */
