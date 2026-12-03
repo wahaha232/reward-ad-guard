@@ -1609,10 +1609,17 @@ class CollectorEngine(
         var remoteHostLogged = false
         var loadingSince = -1L
         var keepWatchTaps = 0
+        var sawSdkPage = false
 
         while (true) {
             if (!awaitRunning()) return "stopped"
             val now = activeNow()
+            if (profile.cashzineMode && now - start >= CZ_AD_TOTAL_MAX_MILLIS) {
+                // One ad may not hold the run longer than this (2026-12-03).
+                recorder.event("ad_total_cap", fields = mapOf("elapsed" to now - start))
+                stuck = true
+                break
+            }
             if (now >= deadline) {
                 if (!adSeen || backPresses >= profile.maxBackPresses) break
                 backPresses++
@@ -1768,6 +1775,22 @@ class CollectorEngine(
                     recorder.event("ad_ended", fields = mapOf("elapsed" to elapsed))
                     recorder.shot(frame.bitmap, "${label}_ad_end")
                     return "ad_ended"
+                }
+
+                // Cashzine: back on one of its own pages (reader, video, web page)
+                // after an ad SDK page = the ad is over, even with no tab bar
+                // (2026-12-03: the reader after a tier's extra ad waited 4 minutes).
+                if (profile.cashzineMode && pkg == profile.packageName) {
+                    val ownPage = CashzineRules.isOwnPage(pkg, snapshot.foregroundActivity)
+                    if (!ownPage) sawSdkPage = true
+                    if (ownPage && sawSdkPage && !adNow && elapsed >= AD_END_GRACE_MILLIS) {
+                        recorder.event(
+                            "ad_ended_own_page",
+                            fields = mapOf("elapsed" to elapsed, "activity" to snapshot.foregroundActivity)
+                        )
+                        recorder.shot(frame.bitmap, "${label}_ad_end")
+                        return "ad_ended"
+                    }
                 }
 
                 if (adSeen && !sawRewardCountdown && elapsed >= MINTEGRAL_PLACEHOLDER_WAIT_MILLIS &&
@@ -4129,6 +4152,8 @@ class CollectorEngine(
         private const val AD_END_GRACE_MILLIS = 4_000L
         /** "继续观看" presses per ad before the old stuck handling takes over. */
         private const val MAX_KEEP_WATCH_TAPS = 3
+        /** One Cashzine ad, retries included, gives up after this long. */
+        private const val CZ_AD_TOTAL_MAX_MILLIS = 180_000L
         private const val MINTEGRAL_PLACEHOLDER_WAIT_MILLIS = 5_000L
         private const val MAX_CONSECUTIVE_NO_FILL = 3
         private const val NO_AD_BREAK_MILLIS = 6_000L
