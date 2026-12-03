@@ -1,0 +1,150 @@
+# 雲端編譯＋測試＋簽章＋發行（取代本機 TOOLS/release.sh，本機腳本仍保留作備援）
+#
+# 觸發方式（只有 repo 擁有者能觸發；別人的 Pull Request 拿不到金鑰）：
+#   1. GitHub 網頁 / 手機 GitHub App → Actions → 「Build & Release」→ Run workflow
+#      - publish 不勾：只編譯＋測試＋驗證簽章，APK 放在這次執行的 Artifacts（試跑用）
+#      - publish 勾選：通過後建立 Release v<versionName>，App 內雲端更新就會看到
+#   2. 推送版本標籤：git tag v1.2.63 && git push origin v1.2.63（標籤必須等於 versionName）
+#
+# 發行前一樣要先調高 app/build.gradle.kts 的 versionCode / versionName 並推送到 main。
+# 金鑰放在 Actions Secrets：RAG_KEYSTORE_BASE64、RAG_STORE_PASSWORD、RAG_KEY_ALIAS、RAG_KEY_PASSWORD。
+name: Build & Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "通過後發佈 GitHub Release（不勾＝只試跑）"
+        type: boolean
+        default: false
+      notes:
+        description: "更新內容（Release 說明）"
+        type: string
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  # 本 App 專用正式版簽章金鑰的憑證 SHA-256（與 TOOLS/release.sh 相同）
+  EXPECTED_CERT: 49bde8736fe33c85b157ae0b3de1afa0c7ed7e31b8543a829a2caadde58535c0
+
+jobs:
+  build:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 讀取版本
+        id: ver
+        run: |
+          VERSION=$(grep -E '^\s*versionName = "' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "版本：$VERSION（commit $(git rev-parse --short HEAD)）"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$VERSION" ]; then
+            echo "::error::標籤 ${GITHUB_REF_NAME} 與 versionName $VERSION 不一致"
+            exit 1
+          fi
+
+      - name: 發行前檢查（Release 不可已存在）
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.ver.outputs.tag }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release ${{ steps.ver.outputs.tag }} 已存在，請先調高 versionName"
+            exit 1
+          fi
+
+      - name: 還原簽章金鑰
+        env:
+          KEYSTORE_B64: ${{ secrets.RAG_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RAG_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RAG_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RAG_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::缺少 Secret RAG_KEYSTORE_BASE64"; exit 1; fi
+          KS="$RUNNER_TEMP/rewardadguard-release.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$KS"
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "rewardadguard.signing.storeFile=$KS"
+            echo "rewardadguard.signing.storePassword=$STORE_PASSWORD"
+            echo "rewardadguard.signing.keyAlias=$KEY_ALIAS"
+            echo "rewardadguard.signing.keyPassword=$KEY_PASSWORD"
+          } > local.properties
+
+      # gradle.properties 寫死了 Windows 的 JDK 路徑，這裡用 -D 改成雲端的 JDK 17
+      - name: 單元測試
+        run: bash ./gradlew "-Dorg.gradle.java.home=$JAVA_HOME" testDebugUnitTest --console=plain
+
+      - name: 建置正式版 APK
+        run: bash ./gradlew "-Dorg.gradle.java.home=$JAVA_HOME" assembleRelease --console=plain
+
+      - name: 驗證簽章（必須是專用金鑰，否則手機無法覆蓋更新）
+        id: apk
+        run: |
+          BUILT=app/build/outputs/apk/release/reward-ad-guard-release.apk
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          CERT=$("$APKSIGNER" verify --print-certs "$BUILT" | grep -m1 "certificate SHA-256 digest" | awk '{print $NF}')
+          echo "憑證 SHA-256：$CERT"
+          if [ "$CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::APK 不是用專用金鑰簽章（$CERT），停止"
+            exit 1
+          fi
+          mkdir -p dist
+          APK="dist/RewardAdGuard-${{ steps.ver.outputs.tag }}.apk"
+          cp "$BUILT" "$APK"
+          (cd dist && sha256sum "$(basename "$APK")" > "$(basename "$APK").sha256" && cat *.sha256)
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: 測試報告（失敗時也上傳）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: 上傳 APK（試跑結果）
+        uses: actions/upload-artifact@v4
+        with:
+          name: RewardAdGuard-${{ steps.ver.outputs.tag }}
+          path: dist/
+          retention-days: 14
+
+      - name: 建立 GitHub Release
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          [ -n "$NOTES" ] || NOTES="$TAG"
+          gh release create "$TAG" "${{ steps.apk.outputs.apk }}" "${{ steps.apk.outputs.apk }}.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "$NOTES"
+          echo "已發佈 $TAG"
+
+      - name: 清除金鑰
+        if: always()
+        run: rm -f "$RUNNER_TEMP/rewardadguard-release.jks" local.properties
