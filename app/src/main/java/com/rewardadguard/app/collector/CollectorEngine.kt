@@ -1608,6 +1608,7 @@ class CollectorEngine(
         var stuck = false
         var remoteHostLogged = false
         var loadingSince = -1L
+        var keepWatchTaps = 0
 
         while (true) {
             if (!awaitRunning()) return "stopped"
@@ -1841,6 +1842,27 @@ class CollectorEngine(
                 }
                 if (current != null) lastSequenceCurrent = current
                 val finalAd = sequenceTotal != null && current != null && current >= sequenceTotal!!
+
+                // An X pressed too early opens "确认关闭？…不会获得任何奖励" with
+                // 确认关闭 / 继续观看; nothing moves until one is pressed, and the
+                // run held there for 27 minutes on 2026-12-03 (Mintegral).
+                val keep = CollectorRules.findKeepWatching(snapshot)
+                if (keep != null && keepWatchTaps < MAX_KEEP_WATCH_TAPS) {
+                    keepWatchTaps++
+                    recorder.event(
+                        "ad_keep_watching",
+                        fields = mapOf("x" to keep.centerX, "y" to keep.centerY, "count" to keepWatchTaps)
+                    )
+                    recorder.shot(frame.bitmap, "${label}_keep_watching")
+                    actor.tap(keep.centerX, keep.centerY)
+                    delay(1_500L)
+                    // The video plays on: give it its full watch time again.
+                    val keepNow = activeNow()
+                    segmentStart = keepNow
+                    lastProgressAt = keepNow
+                    deadline = maxOf(deadline, keepNow + adTimeoutNow())
+                    continue
+                }
 
                 if (profile.lineRules && adSeen && elapsed >= profile.adMinWatchMillis) {
                     val skip = LineWalkRules.findSkip(snapshot)
@@ -4105,6 +4127,8 @@ class CollectorEngine(
         private const val LATE_CONFIRM_WAIT_MILLIS = 3_000L
         private const val LATE_CONFIRM_POLL_MILLIS = 500L
         private const val AD_END_GRACE_MILLIS = 4_000L
+        /** "继续观看" presses per ad before the old stuck handling takes over. */
+        private const val MAX_KEEP_WATCH_TAPS = 3
         private const val MINTEGRAL_PLACEHOLDER_WAIT_MILLIS = 5_000L
         private const val MAX_CONSECUTIVE_NO_FILL = 3
         private const val NO_AD_BREAK_MILLIS = 6_000L
