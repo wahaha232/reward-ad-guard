@@ -17,7 +17,9 @@
   ```
 
   腳本會驗證金鑰指紋，再寫入 `local.properties`（缺 `sdk.dir` 也會補上）。
-  結束碼：0 成功；2 找不到金鑰檔；3 找不到 keytool；4 指紋不符。
+  **這台電腦沒有金鑰檔時，腳本會自動用 GitHub CLI 從擁有者的私人備份 repo 下載到 `D:\Claude\keystore\`**
+  （需要先 `gh auth login` 擁有者帳號；`gh auth status` 可檢查）。已存在的檔案不會被覆蓋；加 `-NoDownload` 可關閉下載。
+  結束碼：0 成功；2 找不到金鑰檔（含下載失敗、沒有 gh 或未登入）；3 找不到 keytool；4 指紋不符。
 - 沒設定時 Gradle 只會印警告，然後改用該電腦自己的 debug 金鑰，**建出來的 APK 裝不上手機**。看到 `rewardadguard.signing.storeFile is not set` 就先跑上面的腳本。
 - **禁止**把金鑰檔、`local.properties` 或任何密碼提交到 repo（這個 repo 是公開的）。
 
