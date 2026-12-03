@@ -2865,6 +2865,22 @@ class CollectorEngine(
         recorder.event("cz_shorts_total", fields = mapOf("added" to amount, "today" to total))
     }
 
+    /**
+     * Reading / shorts tiers all taken today (the day's total varies - shorts
+     * 700, reading 500 on 2026-12-03 - so the 900/1000 caps never came).
+     */
+    private fun czDoneKey(kind: String) = "done_${kind}_" + java.time.LocalDate.now().toString()
+    private fun czDoneToday(kind: String): Boolean = czReadingPrefs().getBoolean(czDoneKey(kind), false)
+    private fun czMarkDone(kind: String, panel: Snapshot) {
+        val prefs = czReadingPrefs()
+        val key = czDoneKey(kind)
+        val edit = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("done_${kind}_") && it != key }.forEach { edit.remove(it) }
+        edit.putBoolean(key, true).apply()
+        czLogScreen("cz_${kind}_all_claimed", panel)
+        publish("CASHZINE：${if (kind == "reading") "看小說" else "看短劇"}今天的階梯都領完了")
+    }
+
     /** "Video is not available" dialogs this run; from 2 on, no more ad items. */
     private var czNoVideo = 0
     private var czHomeFreshRestarts = 0
@@ -3541,6 +3557,11 @@ class CollectorEngine(
             publish("CASHZINE：今天看小說已領 $today（上限 ${CashzineRules.READING_DAILY_CAP}），跳過")
             return
         }
+        if (czDoneToday("reading")) {
+            recorder.event("cz_reading_all_claimed_skip")
+            publish("CASHZINE：今天看小說的階梯都領完了，跳過")
+            return
+        }
         if (czOpenOffer("cz_read") == null) return
         val readNow = czScrollFind("cz_read_find", 6) { CashzineRules.readNowButton(it) }?.second ?: return
         publish("CASHZINE：看小說")
@@ -3638,6 +3659,7 @@ class CollectorEngine(
             val claim = CashzineRules.readerClaim(s) ?: continue
             lastClaimAt = activeNow()
             czClaimTiers(claim)
+            if (czDoneToday("reading")) break
             val total = czReadingToday()
             if (CashzineRules.readingCapReached(total)) {
                 recorder.event("cz_reading_cap_reached", fields = mapOf("today" to total))
@@ -3691,6 +3713,11 @@ class CollectorEngine(
             publish("CASHZINE：今天看短劇已領 $today（上限 ${CashzineRules.SHORTS_DAILY_CAP}），跳過")
             return
         }
+        if (czDoneToday("shorts")) {
+            recorder.event("cz_shorts_all_claimed_skip")
+            publish("CASHZINE：今天看短劇的階梯都領完了，跳過")
+            return
+        }
         if (czOpenOffer("cz_shorts") == null) return
         val entry = czScrollFind("cz_shorts_find", 6) { CashzineRules.shortsEntry(it) }?.second ?: return
         publish("CASHZINE：看 Shorts 短影音")
@@ -3701,6 +3728,7 @@ class CollectorEngine(
         val limit = CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS
         var videos = 0
         var lost = 0
+        var panelOpens = 0
         while (awaitRunning()) {
             if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
             if (CashzineRules.shortsCapReached(czShortsToday())) {
@@ -3712,6 +3740,7 @@ class CollectorEngine(
                 recorder.event("cz_shorts_time_cap", fields = mapOf("videos" to videos))
                 break
             }
+            if (czDoneToday("shorts")) break
             // Watch this one for a while, as a person would.
             czPause(SHORTS_WATCH_MIN_MILLIS, SHORTS_WATCH_MAX_MILLIS)
             val s = czScreen("cz_shorts_$videos") ?: return
@@ -3745,6 +3774,15 @@ class CollectorEngine(
                         }
                     }
                 }
+                continue
+            }
+            if (CashzineRules.earnPanel(s)) {
+                // The tier panel left open over the player (2026-12-03 10:34: swiped
+                // for 16 minutes): claim what is ready; it closes the panel itself.
+                panelOpens++
+                recorder.event("cz_shorts_panel_open", fields = mapOf("count" to panelOpens))
+                if (panelOpens > SHORTS_PANEL_OPENS) break
+                czClaimPanelTiers(kind = "cz_shorts_tier", label = "Shorts", trackReading = false, trackShorts = true)
                 continue
             }
             if (czRealAd(s) && !CashzineRules.isOwnPage(s.foregroundPackage, s.foregroundActivity)) {
@@ -3896,6 +3934,10 @@ class CollectorEngine(
             val tier = CashzineRules.tierClaim(panel)
             if (tier == null) {
                 recorder.event("cz_panel_no_tier")
+                if (CashzineRules.panelAllClaimed(panel)) {
+                    if (trackReading) czMarkDone("reading", panel)
+                    if (trackShorts) czMarkDone("shorts", panel)
+                }
                 break
             }
             czPause(800L, 1_800L)
@@ -4124,6 +4166,8 @@ class CollectorEngine(
         /** Cashzine's "Video is not available" twice: no more ad items this run. */
         private const val NO_VIDEO_LIMIT = 2
         private const val SHORTS_MAX_MILLIS = 30L * 60_000L
+        /** Times the tier panel may show up over the player in one Shorts step. */
+        private const val SHORTS_PANEL_OPENS = 5
         private const val SHORTS_REPLAYS = 3
         private const val SHORTS_WATCH_MIN_MILLIS = 12_000L
         private const val SHORTS_WATCH_MAX_MILLIS = 25_000L
