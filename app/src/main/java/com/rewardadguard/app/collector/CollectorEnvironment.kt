@@ -44,6 +44,15 @@ class CollectorEnvironment(
             service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         }.getOrDefault(false)
     },
+    /** 通話中或響鈴中（AudioManager mode），這時絕不自動繼續。 */
+    private val inCall: () -> Boolean = {
+        runCatching {
+            val mode = service.getSystemService(android.media.AudioManager::class.java)?.mode
+            mode == android.media.AudioManager.MODE_IN_CALL ||
+                mode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
+                mode == android.media.AudioManager.MODE_RINGTONE
+        }.getOrDefault(true)
+    },
     /**
      * Called once when a run starts, after the state is RUNNING. The service
      * uses it to cancel queued returns: a Back that was already scheduled would
@@ -94,12 +103,31 @@ class CollectorEnvironment(
     @Volatile
     var targetPackage: String? = null
 
+    /** 暫停原因變成 user_left_app 的牆上時間（給 B 計算閒置用）。 */
+    @Volatile
+    private var userLeftAt: Long = 0L
+
     /** Wall time of the user's last real touch (0 when none yet). */
     fun lastUserInteractionAt(): Long = userInteractionAt()
 
     /** The active window's package, read when deciding about a pause. */
     private fun foregroundNow(): String? =
         runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+
+    /** 前景是不是主畫面（已知桌面清單，或這支手機實際的 HOME App）。 */
+    private fun isHome(pkg: String?): Boolean {
+        val p = pkg?.trim().orEmpty()
+        if (p.isEmpty()) return false
+        if (CollectorRules.isLauncher(p)) return true
+        val home = runCatching {
+            service.packageManager.resolveActivity(
+                android.content.Intent(android.content.Intent.ACTION_MAIN)
+                    .addCategory(android.content.Intent.CATEGORY_HOME),
+                0
+            )?.activityInfo?.packageName
+        }.getOrNull()
+        return home != null && home == p
+    }
 
     /** Clears a previous stop request; call once before a run of one or more apps. */
     fun beginSequence() {
@@ -144,12 +172,16 @@ class CollectorEnvironment(
                 CollectorInterruption.PauseTransition.PAUSE -> {
                     state = CollectorState.PAUSED
                     pauseReason = reason
+                    if (reason == CollectorInterruption.REASON_USER_LEFT) userLeftAt = clock()
                 }
                 // Reaching 暫停 means touching the screen, which already paused
                 // the run as user_interaction; that pause ends by itself 5 s
                 // later, so the user's 暫停 never held (2026-11-12 21:59). The
                 // explicit request now takes over the pause.
-                CollectorInterruption.PauseTransition.UPGRADE -> pauseReason = reason
+                CollectorInterruption.PauseTransition.UPGRADE -> {
+                    pauseReason = reason
+                    if (reason == CollectorInterruption.REASON_USER_LEFT) userLeftAt = clock()
+                }
                 CollectorInterruption.PauseTransition.IGNORE -> return
             }
             publishLocked()
@@ -231,10 +263,26 @@ class CollectorEnvironment(
                     synchronized(overlayLock) {
                         if (state == CollectorState.PAUSED) {
                             pauseReason = CollectorInterruption.REASON_USER_LEFT
+                            userLeftAt = clock()
                             publishLocked()
                         }
                     }
                     log("COLLECTOR_PAUSE", "SUCCESS", "reason=${CollectorInterruption.REASON_USER_LEFT} front=$front")
+                    return
+                }
+                if (reason == CollectorInterruption.REASON_USER_LEFT) {
+                    val mode = CollectorInterruption.userLeftResume(
+                        keyguardLocked = isKeyguardLocked(),
+                        inCall = inCall(),
+                        front = front,
+                        target = targetPackage,
+                        frontIsHome = isHome(front),
+                        userLeftAt = userLeftAt,
+                        lastTouchAt = userInteractionAt(),
+                        now = clock()
+                    ) ?: return
+                    resume()
+                    log("COLLECTOR_AUTO_RESUME", "SUCCESS", "reason=$reason mode=$mode front=$front")
                     return
                 }
                 if (!CollectorInterruption.canAutoResume(
@@ -457,5 +505,39 @@ object CollectorInterruption {
         // screen) in front the user is doing something else.
         if (!targetInFront) return false
         return lastUserInteractionAt <= 0L || now - lastUserInteractionAt >= AUTO_RESUME_IDLE_MILLIS
+    }
+
+    /** B：停在主畫面、沒鎖、沒通話，連續這麼久沒碰螢幕就自動繼續。 */
+    const val USER_LEFT_IDLE_RESUME_MILLIS = 3L * 60 * 1000
+
+    /**
+     * 「使用者切到其他 App」的暫停能不能自己結束（2026-12-03）。
+     * 回傳 "target_front"（A：使用者回到目標 App）、"idle_home"（B：主畫面閒置 3 分鐘），不能就回傳 null。
+     *
+     * @param userLeftAt 變成 user_left_app 暫停的時間（牆上時間，0＝不知道）
+     * @param lastTouchAt 最後一次真的手指觸碰（0＝沒有）
+     */
+    fun userLeftResume(
+        keyguardLocked: Boolean,
+        inCall: Boolean,
+        front: String?,
+        target: String?,
+        frontIsHome: Boolean,
+        userLeftAt: Long,
+        lastTouchAt: Long,
+        now: Long
+    ): String? {
+        if (keyguardLocked || inCall || target == null) return null
+        val f = front?.trim().orEmpty()
+        if (f.isEmpty()) return null
+        if (f == target) {
+            val quiet = lastTouchAt <= 0L || now - lastTouchAt >= AUTO_RESUME_IDLE_MILLIS
+            return if (quiet) "target_front" else null
+        }
+        if (frontIsHome) {
+            val since = maxOf(userLeftAt, lastTouchAt)
+            if (since > 0L && now - since >= USER_LEFT_IDLE_RESUME_MILLIS) return "idle_home"
+        }
+        return null
     }
 }

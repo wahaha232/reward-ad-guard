@@ -99,3 +99,55 @@ class ManualPauseTest {
         )
     }
 }
+
+/** 2026-12-03：切到其他 App 的暫停，回到目標 App 或桌面閒置 3 分鐘會自動繼續。 */
+class UserLeftAutoResumeTest {
+
+    private val now = 10_000_000L
+    private val target = "com.sky.sea.cashzine"
+    private val left = now - 60_000L
+
+    private fun check(
+        locked: Boolean = false,
+        inCall: Boolean = false,
+        front: String? = target,
+        home: Boolean = false,
+        userLeftAt: Long = left,
+        touch: Long = 0L
+    ) = CollectorInterruption.userLeftResume(locked, inCall, front, target, home, userLeftAt, touch, now)
+
+    @Test
+    fun backInTargetAppResumesAfterFiveQuietSeconds() {
+        org.junit.Assert.assertEquals("target_front", check(touch = now - 6_000L))
+        org.junit.Assert.assertNull(check(touch = now - 2_000L))
+    }
+
+    @Test
+    fun idleHomeResumesOnlyAfterThreeMinutes() {
+        org.junit.Assert.assertNull(check(front = "com.miui.home", home = true, userLeftAt = now - 60_000L))
+        org.junit.Assert.assertEquals(
+            "idle_home",
+            check(front = "com.miui.home", home = true, userLeftAt = now - 181_000L)
+        )
+        // 3 分鐘內碰過螢幕就重新計時
+        org.junit.Assert.assertNull(
+            check(front = "com.miui.home", home = true, userLeftAt = now - 600_000L, touch = now - 30_000L)
+        )
+    }
+
+    @Test
+    fun otherAppLockedOrCallNeverResumes() {
+        org.junit.Assert.assertNull(check(front = "gogolook.callgogolook2", userLeftAt = now - 3_600_000L))
+        org.junit.Assert.assertNull(check(locked = true))
+        org.junit.Assert.assertNull(check(inCall = true))
+        org.junit.Assert.assertNull(check(front = "com.miui.home", home = true, inCall = true, userLeftAt = now - 600_000L))
+        org.junit.Assert.assertNull(check(front = null))
+    }
+
+    @Test
+    fun oldRuleStillSaysNoForUserLeft() {
+        org.junit.Assert.assertFalse(
+            CollectorInterruption.canAutoResume(CollectorInterruption.REASON_USER_LEFT, false, 0L, now)
+        )
+    }
+}

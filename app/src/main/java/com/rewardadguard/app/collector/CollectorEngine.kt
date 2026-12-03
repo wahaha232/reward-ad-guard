@@ -2692,7 +2692,7 @@ class CollectorEngine(
      */
     private suspend fun yieldToUser(foreground: String?): Boolean {
         recorder.event("user_switched_app", fields = mapOf("package" to foreground))
-        publish("你正在使用其他 App，已暫停；按「繼續」再回到 ${profile.name}")
+        publish("你正在使用其他 App，已暫停；回到 ${profile.name} 或停在桌面 3 分鐘會自動繼續，也可以按「繼續」")
         environment.pause(CollectorInterruption.REASON_USER_LEFT)
         if (!awaitRunning()) return false
         recoverToApp(userApproved = true)
