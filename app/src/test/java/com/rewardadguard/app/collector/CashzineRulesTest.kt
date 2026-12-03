@@ -474,4 +474,25 @@ class CashzineRulesTest {
             assertEquals("$name: $coins", count, coins.size)
         }
     }
+
+    @Test
+    fun panelAllClaimedNeedsNoOpenTier() {
+        val video = "com.novelah.page.video.VideoActivity"
+        val panelBoxes = arrayOf(
+            b("Earn coins daily", 380, 920, 840, 975), b("Earned by Watching Shorts", 80, 1340, 790, 1400),
+            b("+910", 150, 1455, 260, 1510), b("Watch Now", 860, 1450, 1150, 1520),
+            b("1/60", 330, 1800, 420, 1840), b("90", 550, 1800, 610, 1840), b("180", 730, 1800, 820, 1840),
+            b("Already saved 30 coins. Save up by watching videos to claim all", 130, 2180, 1090, 2260),
+            b("30/600", 230, 2320, 360, 2360)
+        )
+        val open = snap(*panelBoxes, b("Earn 59 more coins to claim 60 coins", 80, 1560, 840, 1620), activity = video)
+        assertFalse(CashzineRules.panelAllClaimed(open))
+        val done = snap(*panelBoxes, activity = video)
+        assertTrue(CashzineRules.panelAllClaimed(done))
+        val claim = snap(*panelBoxes, b("Claim", 1010, 1490, 1120, 1530), activity = video)
+        assertFalse(CashzineRules.panelAllClaimed(claim))
+        // Too little text (still loading), or not the panel at all.
+        assertFalse(CashzineRules.panelAllClaimed(snap(b("Earn coins daily", 380, 920, 840, 975), activity = video)))
+        assertFalse(CashzineRules.panelAllClaimed(snap(*bottomBar)))
+    }
 }

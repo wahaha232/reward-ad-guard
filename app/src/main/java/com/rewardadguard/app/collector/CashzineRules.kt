@@ -623,6 +623,23 @@ object CashzineRules {
         }?.target("claim_now")
     }
 
+    /**
+     * The tier panel with nothing left to earn today (2026-12-03: the day's
+     * total is not fixed - shorts 700, reading 500 - so 900/1000 never came).
+     * Open tiers say "Earn 59 more coins to claim 60 coins"; with no such
+     * line and no Claim button, every tier is taken. The +600 card's
+     * "...watching videos to claim all" does not count.
+     */
+    fun panelAllClaimed(snapshot: Snapshot): Boolean {
+        if (!earnPanel(snapshot) || tierClaim(snapshot) != null) return false
+        if (MORE_TO_CLAIM.containsMatchIn(snapshot.looseText)) return false
+        // A half-read panel (still loading) has almost no text: not proof.
+        return snapshot.boxes.size >= PANEL_MIN_BOXES
+    }
+
+    private val MORE_TO_CLAIM = Regex("toclaim(?!all)")
+    private const val PANEL_MIN_BOXES = 8
+
     // ------------------------------------------------------------ floating coins
 
     /**
