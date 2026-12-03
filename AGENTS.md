@@ -25,7 +25,11 @@
 
 ## 2. 建置
 
-路徑含空格，要用 PowerShell 執行 gradlew，並指定 JDK 17：
+**優先用 GitHub Actions 雲端建置**（`.github/workflows/release.yml`）：推送到任何分支（docs／*.md 除外）就會自動跑
+單元測試＋正式版建置＋簽章指紋檢查，不發版。推送後用 `gh run list --branch <分支> -L 1`、`gh run watch <run-id> --exit-status`
+看結果；APK 在該次執行的 Artifacts（`gh run download <run-id> -D build_artifacts`）。雲端用 Actions Secrets 的金鑰，任何電腦都不需要金鑰檔。
+
+本機建置只當備援。路徑含空格，要用 PowerShell 執行 gradlew，並指定 JDK 17：
 
 ```powershell
 & .\gradlew.bat "-Dorg.gradle.java.home=C:\Program Files\Microsoft\jdk-17.0.20.8-hotspot" testDebugUnitTest assembleRelease --console=plain
@@ -42,9 +46,12 @@
 
 只有擁有者同意後才發行：
 
-1. 把開發分支快轉合併到 `main`，並推送。
-2. 在 `main` 上執行 `bash TOOLS/release.sh "更新內容"`（Git Bash；要先設好 `JAVA_HOME`）。
-   腳本會檢查 APK 是不是共用金鑰簽的，不是就停止；檢查通過才建立 GitHub Release `v<versionName>`。
+1. 把開發分支快轉合併到 `main`（版號已調高），並推送。
+2. **雲端發行（建議）**：`gh workflow run release.yml -f publish=true -f notes="更新內容"`
+   （或推送標籤 `git tag v<versionName> && git push origin v<versionName>`）。GitHub 網頁／手機 GitHub App 的
+   Actions → Build & Release → Run workflow 勾選 publish 也可以。工作流程會測試、建置、檢查簽章指紋，通過才建立 Release `v<versionName>`；
+   Release 已存在或標籤和 versionName 不一致會停止。用 `gh run watch <run-id> --exit-status` 等結果。
+   **本機備援**：在 `main` 上執行 `bash TOOLS/release.sh "更新內容"`（Git Bash；要先設好 `JAVA_HOME`），同樣會檢查簽章。
 3. App 內「雲端更新」從 Releases 下載。HyperOS 更新後**不會自動重啟無障礙服務**，要打開 App 一次。
 
 ## 5. 手機實測
