@@ -3050,7 +3050,11 @@ class CollectorEngine(
 
     /** Back to the home tab, out of a dialog, panel, book or web page. */
     private suspend fun czHome(label: String): Boolean {
+        var stuckAds = 0
         repeat(5) { attempt ->
+            // The same frozen ad twice: Back cannot clear it; go straight to the
+            // fresh restart below instead of after five minutes (2026-12-03).
+            if (stuckAds >= CZ_HOME_STUCK_ADS) return@repeat
             val snapshot = czScreen("${label}_$attempt") ?: return false
             if (CashzineRules.awarded(snapshot)) {
                 czCloseAwarded("${label}_$attempt")
@@ -3058,8 +3062,9 @@ class CollectorEngine(
             }
             if (!CashzineRules.hasBottomBar(snapshot) && czRealAd(snapshot)) {
                 recorder.event("cz_home_ad", fields = mapOf("activity" to snapshot.foregroundActivity))
-                handleAd(assumeAd = true, label = "${label}_ad_$attempt")
+                val result = handleAd(assumeAd = true, label = "${label}_ad_$attempt")
                 if (adTrapped) return false
+                if (result == "ad_stuck" || result == "ad_timeout") stuckAds++
                 return@repeat
             }
             val home = CashzineRules.bottomTab(snapshot, "Home")
@@ -4134,6 +4139,8 @@ class CollectorEngine(
         private const val LUCKY_REOPENS = 2
         private const val READING_REOPENS = 2
         private const val CZ_HOME_FRESH_LIMIT = 2
+        /** Stuck / timed-out ads on the way home before the fresh restart. */
+        private const val CZ_HOME_STUCK_ADS = 2
         private const val READING_TIERS_PER_OPEN = 6
         private const val AD_START_POLL_MILLIS = 2_000L
         private const val LINE_CONFIRM_READS = 5
