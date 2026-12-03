@@ -5,6 +5,7 @@
 #      - publish 不勾：只編譯＋測試＋驗證簽章，APK 放在這次執行的 Artifacts（試跑用）
 #      - publish 勾選：通過後建立 Release v<versionName>，App 內雲端更新就會看到
 #   2. 推送版本標籤：git tag v1.2.63 && git push origin v1.2.63（標籤必須等於 versionName）
+#   3. 任何分支推送程式碼（docs／*.md 除外）：自動編譯＋測試＋驗證簽章，不發版
 #
 # 發行前一樣要先調高 app/build.gradle.kts 的 versionCode / versionName 並推送到 main。
 # 金鑰放在 Actions Secrets：RAG_KEYSTORE_BASE64、RAG_STORE_PASSWORD、RAG_KEY_ALIAS、RAG_KEY_PASSWORD。
@@ -22,12 +23,18 @@ on:
         type: string
         default: ""
   push:
+    branches:
+      - "**"
     tags:
       - "v*"
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
 
+# 同一分支新推送會取消還在跑的舊編譯；發版（標籤／手動）不會被取消
 concurrency:
-  group: release
-  cancel-in-progress: false
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' && github.event_name == 'push' }}
 
 permissions:
   contents: write
@@ -66,7 +73,7 @@ jobs:
           fi
 
       - name: 發行前檢查（Release 不可已存在）
-        if: github.event_name == 'push' || inputs.publish
+        if: github.ref_type == 'tag' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -134,7 +141,7 @@ jobs:
           retention-days: 14
 
       - name: 建立 GitHub Release
-        if: github.event_name == 'push' || inputs.publish
+        if: github.ref_type == 'tag' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
