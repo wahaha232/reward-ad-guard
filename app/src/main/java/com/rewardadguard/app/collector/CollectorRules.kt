@@ -739,6 +739,29 @@ object CollectorRules {
 
     private val LEAVE_PROMPTS = listOf("確定要停止觀看", "確定要離開", "確定離開")
 
+    /**
+     * The ad SDK asking whether to give up the reward after an early X
+     * (Mintegral 2026-12-03: 「确认关闭？关闭后您将不会获得任何奖励 确认关闭 / 继续观看」).
+     * Keep watching is the only way to the reward; the frozen dialog was
+     * called ad_stuck six times in a row.
+     */
+    fun findKeepWatching(snapshot: Snapshot): Target? {
+        val text = snapshot.looseText
+        if (KEEP_WATCHING_PROMPTS.none { TextMatch.normalizeLoose(it) in text }) return null
+        val keep = snapshot.boxes.firstOrNull { TextMatch.normalizeLoose(it.text) in KEEP_WATCHING_BUTTONS }
+            ?: return null
+        return Target(keep.text, keep.bounds, 100, "keep_watching")
+    }
+
+    private val KEEP_WATCHING_PROMPTS = listOf(
+        "确认关闭", "確認關閉", "不会获得任何奖励", "不會獲得任何獎勵", "将不会获得", "將不會獲得",
+        "放弃奖励", "放棄獎勵", "lose the reward", "lose your reward"
+    )
+    private val KEEP_WATCHING_BUTTONS = listOf(
+        "继续观看", "繼續觀看", "继续观看视频", "繼續觀看影片", "继续", "繼續",
+        "resume video", "keep watching", "continue watching"
+    ).map { TextMatch.normalizeLoose(it) }.toSet()
+
     // Compiled once instead of on every screen reading (review 2026-11-23).
     private val AD_WORD = Regex("\\bAD\\b", RegexOption.IGNORE_CASE)
     private val RECEIVED_SHEET = Regex("\\d+\\s*[pP]\\s*已領取")

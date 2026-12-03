@@ -339,6 +339,21 @@ class CollectorRulesTest {
     }
 
     @Test
+    fun keepWatchingOnCloseConfirm() {
+        val confirm = Snapshot(1220, 2712, 0L, "com.sky.sea.cashzine", "com.mbridge.msdk.reward.player.MBRewardVideoActivity", boxes = listOf(
+            box("确认关闭？", 610, 1160), box("关闭后您将不会获得任何奖励", 600, 1300),
+            box("确认关闭", 408, 1550), box("继续观看", 815, 1550)
+        ))
+        assertEquals("继续观看", CollectorRules.findKeepWatching(confirm)?.text)
+        // A lone "继续观看" without the close prompt is not this dialog.
+        assertNull(CollectorRules.findKeepWatching(confirm.copy(boxes = listOf(box("继续观看", 815, 1550)))))
+        val traditional = confirm.copy(boxes = listOf(
+            box("確認關閉？", 610, 1160), box("確認關閉", 408, 1550), box("繼續觀看", 815, 1550)
+        ))
+        assertEquals("繼續觀看", CollectorRules.findKeepWatching(traditional)?.text)
+    }
+
+    @Test
     fun unityOpenStoreAtTheTopIsTheWayOn() {
         // BITWALK 2026-11-14 22:38: "▶| 開啟商店" top-left, no X.
         val ad = Snapshot(1220, 2712, 0L, "jp.paddleinc.walk", null, boxes = listOf(
