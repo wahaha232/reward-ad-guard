@@ -2942,6 +2942,56 @@ class CollectorEngine(
     }
 
     /**
+     * One look back over the whole Cashzine run (user, 2026-12-04): a step can
+     * miss its reward (no video for a while, an error, a coin that came later,
+     * Lucky Draw left early, +60 still cooling). Every step guards itself
+     * (done today, cooldown, session hours, no coins, no video), so done steps
+     * pass quickly; reading and Shorts get at most [CZ_RECHECK_STEP_MILLIS]
+     * each, and the whole pass stops after [CZ_RECHECK_MAX_MILLIS].
+     */
+    private suspend fun czRecheck(steps: List<Pair<String, suspend () -> Unit>>, only: Set<String>?) {
+        if (only != null && "recheck" !in only) return
+        if (!awaitRunning() || adTrapped) return
+        if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) return
+        val started = activeNow()
+        val before = rewards
+        recorder.event("cz_recheck_start", fields = mapOf("rewards" to rewards))
+        publish("CASHZINE：回頭檢查有沒有漏收的獎勵")
+        czRecheckCapMillis = CZ_RECHECK_STEP_MILLIS
+        try {
+            for ((name, step) in steps) {
+                if (name.endsWith("_again")) continue
+                if (only != null && name !in only) continue
+                if (!awaitRunning() || adTrapped) break
+                if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
+                if (activeNow() - started >= CZ_RECHECK_MAX_MILLIS) {
+                    recorder.event("cz_recheck_time_cap", fields = mapOf("step" to name))
+                    break
+                }
+                val stepBefore = rewards
+                czRecordAction("CZ_STEP", "step=recheck_$name rewards=$rewards")
+                try {
+                    step()
+                } catch (t: Throwable) {
+                    if (t is CancellationException || t is Error) throw t
+                    errors++
+                    recorder.event("cz_step_error", message = "recheck_$name ${t::class.java.simpleName}: ${t.message}")
+                    saveCurrentScreen("cz_recheck_${name}_error")
+                }
+                recorder.event("cz_recheck_step", fields = mapOf("step" to name, "gained" to rewards - stepBefore))
+                if (!awaitRunning() || adTrapped) break
+                czHome("cz_after_recheck_$name")
+            }
+        } finally {
+            czRecheckCapMillis = null
+        }
+        recorder.event(
+            "cz_recheck_end",
+            fields = mapOf("gained" to rewards - before, "seconds" to (activeNow() - started) / 1000)
+        )
+    }
+
+    /**
      * A real ad on screen: an ad SDK's Activity, or another app in front.
      * Text evidence alone is not enough on Cashzine: its pages carry "AD"
      * banners, and its dialogs have an X.
@@ -4186,6 +4236,9 @@ class CollectorEngine(
         private const val LUCKY_REOPENS = 2
         private const val READING_REOPENS = 2
         private const val CZ_HOME_FRESH_LIMIT = 2
+        /** Look-back pass (2026-12-04): reading and Shorts each, and the whole pass. */
+        private const val CZ_RECHECK_STEP_MILLIS = 5L * 60_000L
+        private const val CZ_RECHECK_MAX_MILLIS = 15L * 60_000L
         /** Stuck / timed-out ads on the way home before the fresh restart. */
         private const val CZ_HOME_STUCK_ADS = 2
         private const val READING_TIERS_PER_OPEN = 6
