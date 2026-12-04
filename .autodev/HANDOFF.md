@@ -142,3 +142,15 @@ M .autodev/.planned
 ?? KILO本地模型_回頭檢查_20261204.md
 ?? KILO本地模型_短劇閱讀排最後_20261204.md
 ```
+
+
+## Auto-Handoff Checkpoint (T014, 2026-12-05T05:43:15)
+- 上一輪因達到上下文/輪數上限被自動切換，請先檢查目前工作樹變更後接著完成本任務：
+```
+M .autodev/.planned
+ M .autodev/TASK_QUEUE.md
+ M app/src/main/java/com/rewardadguard/app/collector/CashzineRules.kt
+ M app/src/main/java/com/rewardadguard/app/collector/CollectorEngine.kt
+?? KILO本地模型_回頭檢查_20261204.md
+?? KILO本地模型_短劇閱讀排最後_20261204.md
+```
