@@ -21,17 +21,6 @@
 - [x] T010: CollectorEngine.kt — 第 3583 行讀小說時間上限：`(CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)` → `(czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)`（實際行號 3585，因 T009 插入 2 行下移；已驗證 `git diff` 僅此一處，且 `readingMaxMillis` 為 `Long?`，類型一致）
 - [x] T011: CollectorEngine.kt — 第 3728 行短劇時間上限整行改為 `val limit = czRecheckCapMillis ?: CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS`
 - [x] T012: CollectorEngine.kt — 第 2937 行 `czHome("cz_after_$name")` 後（for 迴圈 `}` 與函式 `}` 之間）新增 `czRecheck(steps, only)`（實際行號 2939，插入後為 2941；`steps`/`only` 為 `collectCashzine()` 本函式局部變量，已驗證在作用域內；`czRecheck` 函式本任務未定義，由 T013 補上，T017 提交前可編譯）
-- [ ] T013: CollectorEngine.kt — 在 `collectCashzine()` 結束的 `}` 後（`czRealAd` 的 KDoc `/**` 前）插入完整 `czRecheck` 函式
-- [ ] T014: CollectorEngine.kt — 在 `CZ_HOME_FRESH_LIMIT`（第 4185 行）下一行插入常數 `CZ_RECHECK_STEP_MILLIS = 5L * 60_000L` 與 `CZ_RECHECK_MAX_MILLIS = 15L * 60_000L`
-- [ ] T015: CashzineRules.kt — 第 71 行 `val STEPS` 改為 `listOf("checkin", "watch60", "lucky", "coins", "watch60_again", "reading", "shorts", "extra", "recheck")`
-- [ ] T016: app/build.gradle.kts — versionCode 70→71、versionName "1.2.65"→"1.2.66"
-- [ ] T017: `git diff --stat` 確認僅改 3 檔（CollectorEngine.kt、CashzineRules.kt、app/build.gradle.kts）；提交 `feat(cashzine): one look-back pass over every step for missed rewards (1.2.66)`；推送 origin/fix/cz-stuck-panel
-- [ ] T018: CI 通過（`gh run watch <run-id> --exit-status`）；失敗看 `gh run view <run-id> --log-failed`，同錯最多修 2 次
-
-## 任務三：遞增發版版號（1.2.66 → 1.2.67）
-
-> 依賴：任務一與任務二完成並通過測試。
-
-- [ ] T019: app/build.gradle.kts — versionCode 71→72、versionName "1.2.66"→"1.2.67"；確認不與既有 Release tag 重複（目前最新 tag v1.2.63）
-- [ ] T020: `git diff --stat` 僅改 app/build.gradle.kts；提交並推送 origin/fix/cz-stuck-panel
-- [ ] T021: CI 通過（`gh run watch <run-id> --exit-status`）
+- [x] T013: CollectorEngine.kt — 依 .autodev/SPEC.md 任務一規格，同時完成兩處修改以確保可立即通過編譯：(1) 在 `collectCashzine()` 結束的 `}` 後（`czRealAd` 的 KDoc `/**` 前）插入完整 `czRecheck` 函式（第 2944–2992 行，與 SPEC 步驟 5 逐字一致）；(2) 在 `CZ_HOME_FRESH_LIMIT`（第 4238 行）下一行插入常數 `CZ_RECHECK_STEP_MILLIS = 5L * 60_000L` 與 `CZ_RECHECK_MAX_MILLIS = 15L * 60_000L`（第 4239–4241 行）。已靜態驗證：`czRecheck` 內所有符號（`awaitRunning`/`czHome`/`czRecordAction`/`saveCurrentScreen`/`activeNow`/`publish`/`rewards`/`errors`/`adTrapped`/`rewardLimit`/`CollectorLimits.hasUserCap`/`recorder.event`/`czRecheckCapMillis`/兩個新常數）均存在且類型一致；本機無 kotlin 編譯器，編譯由 CI 驗證（T017 提交後）
+- [ ] T014: CashzineRules.kt — `val STEPS` 改為 `listOf("checkin", "watch60", "lucky", "coins", "watch60_again", "reading", "shorts", "extra", "recheck")`
+- [ ] T015: app/build.gradle.kts — 將 `versionCode` 由 70 改為 71、`versionName` 由 `"1.2.65"` 改為 `"1.2.66"`（確保不與既有 GitHub Release tag 重複）

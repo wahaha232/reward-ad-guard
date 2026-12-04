@@ -61,3 +61,14 @@
 ## 下一步
 
 由執行代理依 `.autodev/TASK_QUEUE.md` 順序完成 T011、T013–T018（任務一），再完成 T019–T021（任務三）。
+
+
+## Auto-Handoff Checkpoint (T013, 2026-12-05T03:23:08)
+- 上一輪因達到上下文/輪數上限被自動切換，請先檢查目前工作樹變更後接著完成本任務：
+```
+M .autodev/.planned
+ M .autodev/TASK_QUEUE.md
+ M app/src/main/java/com/rewardadguard/app/collector/CollectorEngine.kt
+?? KILO本地模型_回頭檢查_20261204.md
+?? KILO本地模型_短劇閱讀排最後_20261204.md
+```
