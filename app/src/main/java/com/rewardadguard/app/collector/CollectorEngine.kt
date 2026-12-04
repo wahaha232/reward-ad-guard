@@ -3582,7 +3582,7 @@ class CollectorEngine(
         while (awaitRunning()) {
             if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
             val now = activeNow()
-            if (now - started >= (CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)) {
+            if (now - started >= (czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)) {
                 recorder.event("cz_reading_time_cap", fields = mapOf("swipes" to swipes))
                 break
             }

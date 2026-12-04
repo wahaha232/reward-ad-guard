@@ -7,12 +7,12 @@
 
 ## 當前狀態（已驗證，2026-12-05 T008 完成後）
 
-- 當前分支：`kilo-cz-recheck`，HEAD = `d2562c9`（= `origin/fix/cz-stuck-panel` HEAD），commit 訊息為 `feat(cashzine): reading, Shorts and +600 run last (1.2.65)`。
-- 工作樹有未提交變更：`CollectorEngine.kt`（T009 已插入 `czRecheckCapMillis` 欄位，待 T017 一起提交）。
+- 當前分支：`kilo-cz-recheck`，HEAD = `b6b601e`（`feat(T009): automated implementation`；其父為 `d2562c9` = `origin/fix/cz-stuck-panel` HEAD），commit 訊息為 `feat(cashzine): reading, Shorts and +600 run last (1.2.65)`。
+- 工作樹有未提交變更：`CollectorEngine.kt`（T010 已改讀小說時間上限，待 T017 一起提交）。
 - **T008 已完成**：執行 `git fetch origin` + `git checkout -B kilo-cz-recheck origin/fix/cz-stuck-panel` 後驗證 HEAD 為 d2562c9，符合驗收條件。
   - 注意：分支原先停留在本地未推送的規劃 commit `acc0294`（"feat(PLAN): automated implementation"，僅含 `.autodev/` 文件），已被該 checkout 重置；`.autodev/` 文件已從 acc0294 還原為未追蹤狀態（`git checkout acc0294 -- .autodev`）。acc0294 仍在本機物件庫可回溯，但未推送到 origin。
 - **任務二已完成**：commit `d2562c9` "feat(cashzine): reading, Shorts and +600 run last (1.2.65)" 已推送，CI run 47368353452 **success**。步驟清單已為 `checkin, watch60, lucky, coins, watch60_again, reading, shorts, extra`（第 2907–2916 行），`CashzineRules.STEPS` 第 71 行已對應，版本 1.2.65 / versionCode 70。
-- **任務一剩餘 T010–T018**，**任務三未開始**。
+- **任務一剩餘 T011–T018**，**任務三未開始**。
 - 最新 GitHub Release tag 為 `v1.2.63`；1.2.66、1.2.67 均無衝突。
 
 ## 任務一關鍵錨點行號（已逐一驗證，與 SPEC 一致）
@@ -48,13 +48,14 @@
 
 - T001–T007（任務二，commit d2562c9，已推送、CI success）
 - T008（任務一支軸：分支 `kilo-cz-recheck` 已重建至 origin/fix/cz-stuck-panel @ d2562c9）
-- T009（CollectorEngine.kt：第 2886 行 `czHomeFreshRestarts` 下一行插入 `czRecheckCapMillis` 欄位＋KDoc，已驗證 `git diff`）
+- T009（CollectorEngine.kt：第 2886 行 `czHomeFreshRestarts` 下一行插入 `czRecheckCapMillis` 欄位＋KDoc，已驗證 `git diff`；已提交 b6b601e）
+- T010（CollectorEngine.kt：讀小說時間上限改為 `(czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)`，實際行號 3585；已驗證 `git diff` 僅此一處，且 `readingMaxMillis` 為 `Long?`，類型一致）
 
 ## 待處理
 
-- T010–T018（任務一：回頭檢查）
+- T011–T018（任務一：回頭檢查）
 - T019–T021（任務三：遞增發版版號）
 
 ## 下一步
 
-由執行代理依 `.autodev/TASK_QUEUE.md` 順序完成 T009–T018（任務一），再完成 T019–T021（任務三）。
+由執行代理依 `.autodev/TASK_QUEUE.md` 順序完成 T011–T018（任務一），再完成 T019–T021（任務三）。

@@ -18,7 +18,7 @@
 
 - [x] T008: 建立分支 — `git checkout -B kilo-cz-recheck origin/fix/cz-stuck-panel`；確認最新 commit 為 `feat(cashzine): reading, Shorts and +600 run last (1.2.65)`（d2562c9），否則停止回報
 - [x] T009: CollectorEngine.kt — 在 `czHomeFreshRestarts`（第 2886 行）下一行插入欄位 `private var czRecheckCapMillis: Long? = null`（含 KDoc）
-- [ ] T010: CollectorEngine.kt — 第 3583 行讀小說時間上限：`(CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)` → `(czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)`
+- [x] T010: CollectorEngine.kt — 第 3583 行讀小說時間上限：`(CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)` → `(czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)`（實際行號 3585，因 T009 插入 2 行下移；已驗證 `git diff` 僅此一處，且 `readingMaxMillis` 為 `Long?`，類型一致）
 - [ ] T011: CollectorEngine.kt — 第 3728 行短劇時間上限整行改為 `val limit = czRecheckCapMillis ?: CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS`
 - [ ] T012: CollectorEngine.kt — 第 2937 行 `czHome("cz_after_$name")` 後（for 迴圈 `}` 與函式 `}` 之間）新增 `czRecheck(steps, only)`
 - [ ] T013: CollectorEngine.kt — 在 `collectCashzine()` 結束的 `}` 後（`czRealAd` 的 KDoc `/**` 前）插入完整 `czRecheck` 函式
