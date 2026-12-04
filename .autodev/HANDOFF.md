@@ -5,10 +5,10 @@
 規劃來源：`.autodev/SPEC.md`（任務一 回頭檢查、任務二 短劇閱讀排最後、任務三 遞增發版版號）。
 已將需求拆解為 21 個原子任務寫入 `.autodev/TASK_QUEUE.md`（編號 T001–T021）。其中 T001–T008（任務二＋任務一支軸）已完成；剩餘 13 個為 T009–T018（任務一）與 T019–T021（任務三）。
 
-## 當前狀態（已驗證，2026-12-05 T008 完成後）
+## 當前狀態（已驗證，2026-12-05 T012 完成後）
 
-- 當前分支：`kilo-cz-recheck`，HEAD = `da07bd3`（`feat(T010): automated implementation`，含 T009/T010 的 CollectorEngine.kt 變更；其祖先 `d2562c9` = `origin/fix/cz-stuck-panel` HEAD = 1.2.65）。
-- 工作樹有未提交變更：`CollectorEngine.kt`（T011、T012，待 T017 一起提交）與 `.autodev/TASK_QUEUE.md`（任務勾選更新）。
+- 當前分支：`kilo-cz-recheck`，HEAD = `8d9274b`（`feat(T012): automated implementation`，含 T012 的 CollectorEngine.kt 變更；其祖先 `da07bd3` = T010，`d2562c9` = `origin/fix/cz-stuck-panel` HEAD = 1.2.65）。
+- 工作樹乾淨（無未提交變更；僅有兩個未追蹤的 KILO 提示詞 .md 檔，與本任務無關）。
 - **T008 已完成**：執行 `git fetch origin` + `git checkout -B kilo-cz-recheck origin/fix/cz-stuck-panel` 後驗證 HEAD 為 d2562c9，符合驗收條件。
   - 注意：分支原先停留在本地未推送的規劃 commit `acc0294`（"feat(PLAN): automated implementation"，僅含 `.autodev/` 文件），已被該 checkout 重置；`.autodev/` 文件已從 acc0294 還原為未追蹤狀態（`git checkout acc0294 -- .autodev`）。acc0294 仍在本機物件庫可回溯，但未推送到 origin。
 - **任務二已完成**：commit `d2562c9` "feat(cashzine): reading, Shorts and +600 run last (1.2.65)" 已推送，CI run 47368353452 **success**。步驟清單已為 `checkin, watch60, lucky, coins, watch60_again, reading, shorts, extra`（第 2907–2916 行），`CashzineRules.STEPS` 第 71 行已對應，版本 1.2.65 / versionCode 70。
@@ -50,11 +50,11 @@
 - T008（任務一支軸：分支 `kilo-cz-recheck` 已重建至 origin/fix/cz-stuck-panel @ d2562c9）
 - T009（CollectorEngine.kt：第 2886 行 `czHomeFreshRestarts` 下一行插入 `czRecheckCapMillis` 欄位＋KDoc，已驗證 `git diff`；已提交 b6b601e）
 - T010（CollectorEngine.kt：讀小說時間上限改為 `(czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)`，實際行號 3586；已驗證 `git diff` 僅此一處，且 `readingMaxMillis` 為 `Long?`，類型一致；已提交 da07bd3）
-- T012（CollectorEngine.kt：`collectCashzine()` 的 for 迴圈 `}` 後、函式 `}` 前新增 `czRecheck(steps, only)`，實際行號 2939–2941；`steps`/`only` 為本函式局部變量（2909/2919 行），已在作用域內；`git diff` 驗證僅加一列；未提交，待 T017）
+- T012（CollectorEngine.kt：`collectCashzine()` 的 for 迴圈 `}` 後、函式 `}` 前新增 `czRecheck(steps, only)`，第 2941 行；`steps`/`only` 為本函式局部變量（2909/2919 行），已在作用域內；已提交 `8d9274b`）
 
 ## 待處理
 
-- **T011**（任務一）：TASK_QUEUE.md 標為已完成，但實際檔案第 3731 行仍為 `val limit = CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS`，**尚未改為** `val limit = czRecheckCapMillis ?: CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS`——請先補上 T011 再往下做。
+- **T011**（任務一，未完成）：TASK_QUEUE.md 標為已完成，但實際檔案第 3731 行仍為 `val limit = CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS`，**尚未改為** `val limit = czRecheckCapMillis ?: CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS`——請先補上 T011 再往下做。
 - T013–T018（任務一：回頭檢查，其中 T013 的 `czRecheck` 函式是 T012 新增呼叫的前向引用，T013 完成前檔案不可編譯；T017 一起提交、CI 驗證）
 - T019–T021（任務三：遞增發版版號）
 
