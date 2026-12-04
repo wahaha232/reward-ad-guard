@@ -68,7 +68,7 @@ object CashzineRules {
      * Steps of one Cashzine run, in order. A test can run only some of them
      * ([CashzineRunOptions]); the user's runs always do all of them.
      */
-    val STEPS = listOf("checkin", "watch60", "lucky", "coins", "reading", "shorts", "extra", "watch60_again")
+    val STEPS = listOf("checkin", "watch60", "lucky", "coins", "watch60_again", "reading", "shorts", "extra")
 
     /**
      * Reading pays at most 1000 coins a day (user, 2026-11-24/25); the panel's

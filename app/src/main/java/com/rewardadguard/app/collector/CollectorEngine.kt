@@ -2900,7 +2900,7 @@ class CollectorEngine(
     /**
      * Cashzine's own run (2026-11-23): check-in, the hourly +60 ad, Lucky Draw
      * (in its four sessions), the floating home coins with their double ad,
-     * then reading, then +60 again if its hour passed while reading.
+     * then +60 again if its hour passed, then reading, then Shorts, then +600.
      * One step failing never stops the others; each ends on the home tab.
      */
     private suspend fun collectCashzine() {
@@ -2909,10 +2909,10 @@ class CollectorEngine(
             "watch60" to { czWatch60() },
             "lucky" to { czLuckyDraw() },
             "coins" to { czCoins() },
+            "watch60_again" to { czWatch60() },
             "reading" to { czReading() },
             "shorts" to { czShorts() },
-            "extra" to { czExtraRewards() },
-            "watch60_again" to { czWatch60() }
+            "extra" to { czExtraRewards() }
         )
         val only = CashzineRunOptions.steps
         if (only != null) recorder.event("cz_steps_only", fields = mapOf("steps" to only.joinToString(",")))
