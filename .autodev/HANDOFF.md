@@ -7,7 +7,7 @@
 
 ## 當前狀態（已驗證，2026-12-05 T012 完成後）
 
-- 當前分支：`kilo-cz-recheck`，HEAD = `8d9274b`（`feat(T012): automated implementation`，含 T012 的 CollectorEngine.kt 變更；其祖先 `da07bd3` = T010，`d2562c9` = `origin/fix/cz-stuck-panel` HEAD = 1.2.65）。
+- 當前分支：`kilo-cz-recheck`，HEAD = `66a9b63`（HANDOFF 更新；T012 的 CollectorEngine.kt 變更在 `8d9274b`；其祖先 `da07bd3` = T010，`d2562c9` = `origin/fix/cz-stuck-panel` HEAD = 1.2.65）。
 - 工作樹乾淨（無未提交變更；僅有兩個未追蹤的 KILO 提示詞 .md 檔，與本任務無關）。
 - **T008 已完成**：執行 `git fetch origin` + `git checkout -B kilo-cz-recheck origin/fix/cz-stuck-panel` 後驗證 HEAD 為 d2562c9，符合驗收條件。
   - 注意：分支原先停留在本地未推送的規劃 commit `acc0294`（"feat(PLAN): automated implementation"，僅含 `.autodev/` 文件），已被該 checkout 重置；`.autodev/` 文件已從 acc0294 還原為未追蹤狀態（`git checkout acc0294 -- .autodev`）。acc0294 仍在本機物件庫可回溯，但未推送到 origin。
@@ -50,7 +50,7 @@
 - T008（任務一支軸：分支 `kilo-cz-recheck` 已重建至 origin/fix/cz-stuck-panel @ d2562c9）
 - T009（CollectorEngine.kt：第 2886 行 `czHomeFreshRestarts` 下一行插入 `czRecheckCapMillis` 欄位＋KDoc，已驗證 `git diff`；已提交 b6b601e）
 - T010（CollectorEngine.kt：讀小說時間上限改為 `(czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)`，實際行號 3586；已驗證 `git diff` 僅此一處，且 `readingMaxMillis` 為 `Long?`，類型一致；已提交 da07bd3）
-- T012（CollectorEngine.kt：`collectCashzine()` 的 for 迴圈 `}` 後、函式 `}` 前新增 `czRecheck(steps, only)`，第 2941 行；`steps`/`only` 為本函式局部變量（2909/2919 行），已在作用域內；已提交 `8d9274b`）
+- T012（CollectorEngine.kt：`collectCashzine()` 的 for 迴圈 `}` 後、函式 `}` 前新增 `czRecheck(steps, only)`，第 2941 行；`steps`/`only` 為本函式局部變量（2909/2919 行），已在作用域內；已提交 `8d9274b`。2026-12-05 本 session 以 `git grep -n`＋讀取 2920–2949 行重新驗證：插入位置與 SPEC 步驟 4 一致；T013 定義 `czRecheck` 前檔案不可編譯（前向引用為設計如此），本機不執行 gradlew，編譯由 CI 驗證（T017 提交後））
 
 ## 待處理
 
