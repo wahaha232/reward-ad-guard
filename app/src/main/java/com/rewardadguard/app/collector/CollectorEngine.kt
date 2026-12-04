@@ -2938,6 +2938,7 @@ class CollectorEngine(
             if (!awaitRunning() || adTrapped) break
             czHome("cz_after_$name")
         }
+        czRecheck(steps, only)
     }
 
     /**
