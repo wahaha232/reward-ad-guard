@@ -12,7 +12,7 @@
 - **T008 已完成**：執行 `git fetch origin` + `git checkout -B kilo-cz-recheck origin/fix/cz-stuck-panel` 後驗證 HEAD 為 d2562c9，符合驗收條件。
   - 注意：分支原先停留在本地未推送的規劃 commit `acc0294`（"feat(PLAN): automated implementation"，僅含 `.autodev/` 文件），已被該 checkout 重置；`.autodev/` 文件已從 acc0294 還原為未追蹤狀態（`git checkout acc0294 -- .autodev`）。acc0294 仍在本機物件庫可回溯，但未推送到 origin。
 - **任務二已完成**：commit `d2562c9` "feat(cashzine): reading, Shorts and +600 run last (1.2.65)" 已推送，CI run 47368353452 **success**。步驟清單已為 `checkin, watch60, lucky, coins, watch60_again, reading, shorts, extra`（第 2907–2916 行），`CashzineRules.STEPS` 第 71 行已對應，版本 1.2.65 / versionCode 70。
-- **任務一剩餘 T011、T013–T018**（T012 已完成），**任務三未開始**。
+- **任務一剩餘 T011、T013、T015–T018**（T012、T014 已完成），**任務三未開始**。
 - 最新 GitHub Release tag 為 `v1.2.63`；1.2.66、1.2.67 均無衝突。
 
 ## 任務一關鍵錨點行號（已逐一驗證，與 SPEC 一致）
