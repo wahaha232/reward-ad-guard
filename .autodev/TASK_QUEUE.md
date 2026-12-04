@@ -17,7 +17,7 @@
 > 基線：branch `kilo-cz-recheck` 已存在且位於 d2562c9（= origin/fix/cz-stuck-panel HEAD，1.2.65），工作樹乾淨。以下為剩餘工作。
 
 - [x] T008: 建立分支 — `git checkout -B kilo-cz-recheck origin/fix/cz-stuck-panel`；確認最新 commit 為 `feat(cashzine): reading, Shorts and +600 run last (1.2.65)`（d2562c9），否則停止回報
-- [ ] T009: CollectorEngine.kt — 在 `czHomeFreshRestarts`（第 2886 行）下一行插入欄位 `private var czRecheckCapMillis: Long? = null`（含 KDoc）
+- [x] T009: CollectorEngine.kt — 在 `czHomeFreshRestarts`（第 2886 行）下一行插入欄位 `private var czRecheckCapMillis: Long? = null`（含 KDoc）
 - [ ] T010: CollectorEngine.kt — 第 3583 行讀小說時間上限：`(CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)` → `(czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)`
 - [ ] T011: CollectorEngine.kt — 第 3728 行短劇時間上限整行改為 `val limit = czRecheckCapMillis ?: CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS`
 - [ ] T012: CollectorEngine.kt — 第 2937 行 `czHome("cz_after_$name")` 後（for 迴圈 `}` 與函式 `}` 之間）新增 `czRecheck(steps, only)`

@@ -2884,6 +2884,8 @@ class CollectorEngine(
     /** "Video is not available" dialogs this run; from 2 on, no more ad items. */
     private var czNoVideo = 0
     private var czHomeFreshRestarts = 0
+    /** Time cap for reading and Shorts during the look-back pass; null = normal run. */
+    private var czRecheckCapMillis: Long? = null
     private fun czVideosOut(): Boolean = czNoVideo >= NO_VIDEO_LIMIT
 
     /** Presses Confirm on Cashzine's "Video is not available"; true when it was up. */
