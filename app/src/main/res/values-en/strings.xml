@@ -32,6 +32,7 @@
 
     <string name="dashboard_subtitle">Detects and blocks external ad redirects in the apps you choose.</string>
     <string name="dashboard_status_not_connected">NOT CONNECTED</string>
+    <string name="dashboard_status_disconnected_while_enabled">DISCONNECTED</string>
     <string name="dashboard_status_monitoring">MONITORING</string>
     <string name="dashboard_status_idle">IDLE</string>
     <string name="dashboard_mode_value">mode: %1$s</string>
@@ -48,6 +49,10 @@
     <string name="dashboard_label_source_app">Source app</string>
     <string name="dashboard_label_foreground_app">Foreground app</string>
     <string name="dashboard_service_warning">The accessibility service is off, so nothing can be detected yet. Enable \"Reward Ad Guard\" in the system Accessibility settings.</string>
+    <string name="dashboard_service_disconnected_warning">The accessibility toggle is ON, but the system dropped the connection. Open Accessibility settings, toggle \"Reward Ad Guard\" off and back on to reconnect.</string>
+    <string name="dashboard_battery_warning">Battery optimization is still restricting this app; the system may stop the accessibility service in standby. Set it to Unrestricted.</string>
+    <string name="action_reopen_accessibility_settings">Re-enable in Accessibility settings</string>
+    <string name="action_ignore_battery_optimization">Set battery to Unrestricted</string>
 
     <string name="dashboard_now_title">Right now</string>
     <string name="dashboard_now_subtitle">Updated only on real events, never polled.</string>
@@ -189,6 +194,8 @@
     <string name="channel_name">Protection status</string>
     <string name="notification_title">Reward Ad Guard is monitoring</string>
     <string name="notification_text">Your selected reward apps are protected.</string>
+    <string name="notification_service_disconnected_title">Accessibility service disconnected</string>
+    <string name="notification_service_disconnected_text">The toggle is still on, but the system dropped the service. Tap to open Accessibility settings and toggle it off and on.</string>
 
     <string name="service_running">Running</string>
     <string name="service_not_running">Not Running</string>

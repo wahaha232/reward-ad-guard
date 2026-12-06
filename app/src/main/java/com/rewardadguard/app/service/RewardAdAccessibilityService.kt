@@ -441,6 +441,12 @@ class RewardAdAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
+        // Self-heal in-memory connected flag if a transient system state ever
+        // cleared it while the service remained bound and receiving events.
+        if (!tornDown && (!MonitoringState.serviceConnected || instance !== this)) {
+            publishInstance(this)
+            MonitoringState.setServiceConnected(true)
+        }
         // A paused guard subscribes to no events; anything already queued when
         // the pause began is dropped here.
         if (guardPaused) {
@@ -511,19 +517,27 @@ class RewardAdAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        // onInterrupt is the system asking feedback to stop, not the service
-        // being disabled (that is onUnbind/onDestroy -> teardown, which stops
-        // the collector). It can still arrive before onServiceConnected set
-        // these up.
+        // onInterrupt is the system asking feedback to stop, NOT the service
+        // being unbound or disabled (that is onUnbind/onDestroy -> teardown).
+        // Never mark serviceConnected=false here: onServiceConnected will not
+        // fire again, which previously left the UI stuck in "enabled but
+        // disconnected" while the service was still alive.
         if (!::logger.isInitialized || !::sessionManager.isInitialized) return
         logger.log(
             eventType = EventType.SERVICE_INTERRUPTED,
             sessionId = sessionManager.currentSessionId ?: NO_SESSION,
             action = "SERVICE_INTERRUPTED",
             result = "FAILED",
-            message = "the system interrupted the accessibility service"
+            message = "the system interrupted accessibility feedback (binding kept)"
         )
-        MonitoringState.setServiceConnected(false)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            activityCache.clear()
+        }
     }
 
     /**
@@ -590,9 +604,25 @@ class RewardAdAccessibilityService : AccessibilityService() {
                 )
             }
         }
+        step("foreground") {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
         step("state") {
             MonitoringState.setServiceConnected(false)
             MonitoringState.setMonitoring(false)
+        }
+        step("unexpectedDisconnectAlert") {
+            // If the system toggle is still ON when teardown runs, the OS/ROM
+            // killed or dropped the binding unexpectedly — notify the user so
+            // they can toggle it back on instead of finding out hours later.
+            if (ServiceAccess.isServiceEnabled(applicationContext)) {
+                notifyUnexpectedDisconnect()
+            }
         }
         step("scope") { scope.cancel() }
     }
@@ -1984,22 +2014,17 @@ class RewardAdAccessibilityService : AccessibilityService() {
      * data.
      */
     private fun showStatusNotification() {
-        if (!settings.statusNotificationEnabled) return
-        // Android 13+ (API 33) requires POST_NOTIFICATIONS to be granted at
-        // runtime; without it NotificationManager.notify() is silently dropped
-        // and the debug log fills with "status notification unavailable"
-        // even though nothing is actually broken. Check first so the absence
-        // of the notification has an explicit, non-scary explanation.
+        // Android 13+ (API 33) requires POST_NOTIFICATIONS to show the status
+        // bar item, yet startForeground() still elevates the process OOM
+        // priority against HyperOS / LMK background kills even when the user
+        // has not granted POST_NOTIFICATIONS. Always publish permission state
+        // so the dashboard can explain why the status line is hidden (ISS-15).
         val canPost = canPostNotifications()
-        // Publish the answer so the dashboard can say *why* there is no status
-        // notification instead of leaving the user guessing (ISS-15).
         MonitoringState.update { it.copy(notificationPermissionGranted = canPost) }
-        if (!canPost) {
-            Log.i(TAG, "status notification skipped: POST_NOTIFICATIONS not granted")
-            return
-        }
         try {
             val manager = getSystemService(android.app.NotificationManager::class.java) ?: return
+            // Clear any prior unexpected-disconnect alert now that we are live again.
+            manager.cancel(DISCONNECT_ALERT_NOTIFICATION_ID)
             val channel = android.app.NotificationChannel(
                 LogExportReceiver.CHANNEL_ID,
                 getString(com.rewardadguard.app.R.string.app_name),
@@ -2029,10 +2054,59 @@ class RewardAdAccessibilityService : AccessibilityService() {
                 .setContentIntent(openApp)
                 .addAction(0, getString(com.rewardadguard.app.R.string.action_export_log), export)
                 .build()
-            manager.notify(LogExportReceiver.NOTIFICATION_ID, notification)
+            val promoted = runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    startForeground(
+                        LogExportReceiver.NOTIFICATION_ID,
+                        notification,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                } else {
+                    startForeground(LogExportReceiver.NOTIFICATION_ID, notification)
+                }
+            }.onFailure { Log.w(TAG, "startForeground failed; falling back to notify", it) }.isSuccess
+            if (!promoted && settings.statusNotificationEnabled && canPost) {
+                manager.notify(LogExportReceiver.NOTIFICATION_ID, notification)
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "status notification unavailable", t)
         }
+    }
+
+    /**
+     * Alerts the user when the accessibility binding was dropped by the OS/ROM
+     * while the system accessibility toggle is still enabled.
+     */
+    private fun notifyUnexpectedDisconnect() {
+        if (!canPostNotifications()) return
+        val manager = getSystemService(android.app.NotificationManager::class.java) ?: return
+        val channelId = com.rewardadguard.app.collector.RewardReminders.CHANNEL_ID
+        if (manager.getNotificationChannel(channelId) == null) {
+            manager.createNotificationChannel(
+                android.app.NotificationChannel(
+                    channelId,
+                    "獎勵提醒",
+                    android.app.NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+        }
+        val openSettings = android.app.PendingIntent.getActivity(
+            this,
+            21,
+            Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val body = getString(com.rewardadguard.app.R.string.notification_service_disconnected_text)
+        val alert = androidx.core.app.NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(getString(com.rewardadguard.app.R.string.notification_service_disconnected_title))
+            .setContentText(body)
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openSettings)
+            .setAutoCancel(true)
+            .build()
+        runCatching { manager.notify(DISCONNECT_ALERT_NOTIFICATION_ID, alert) }
     }
 
     /**
@@ -2082,6 +2156,7 @@ class RewardAdAccessibilityService : AccessibilityService() {
         const val COLLECTOR_YIELD_LOG_INTERVAL_MILLIS = 5_000L
 
         private const val ACTIVITY_CACHE_LIMIT = 256
+        private const val DISCONNECT_ALERT_NOTIFICATION_ID = 4207
 
         /**
          * Live service instance, or null when the service is not bound.

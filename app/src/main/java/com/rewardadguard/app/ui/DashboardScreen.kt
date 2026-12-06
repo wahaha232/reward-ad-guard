@@ -153,13 +153,18 @@ private fun ServiceCard(
 ) {
     val connected = snapshot.serviceConnected
     val context = LocalContext.current
+    val health = ServiceAccess.evaluateHealth(enabled = serviceEnabled, connected = connected)
+    val batteryIgnored = ServiceAccess.isBatteryOptimizationIgnored(context)
     val statusColor = when {
+        health == com.rewardadguard.app.service.ServiceHealth.ENABLED_BUT_DISCONNECTED -> Color(0xFFB00020)
         !connected -> Color(0xFFB00020)
         snapshot.monitoringActive -> Color(0xFF1B7F3B)
         else -> Color(0xFFB26A00)
     }
     val statusText = stringResource(
         when {
+            health == com.rewardadguard.app.service.ServiceHealth.ENABLED_BUT_DISCONNECTED ->
+                R.string.dashboard_status_disconnected_while_enabled
             !connected -> R.string.dashboard_status_not_connected
             snapshot.monitoringActive -> R.string.dashboard_status_monitoring
             else -> R.string.dashboard_status_idle
@@ -219,10 +224,31 @@ private fun ServiceCard(
         if (!connected) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.dashboard_service_warning),
+                text = stringResource(
+                    if (health == com.rewardadguard.app.service.ServiceHealth.ENABLED_BUT_DISCONNECTED) {
+                        R.string.dashboard_service_disconnected_warning
+                    } else {
+                        R.string.dashboard_service_warning
+                    }
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
+        }
+        if (!batteryIgnored) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.dashboard_battery_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFB26A00)
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = { ServiceAccess.openBatteryOptimizationSettings(context) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.action_ignore_battery_optimization))
+            }
         }
         // ISS-15: the status notification is silently dropped on API 33+ until the
         // user grants POST_NOTIFICATIONS, so say so and offer the shortcut.
@@ -243,7 +269,15 @@ private fun ServiceCard(
         }
         Spacer(Modifier.height(10.dp))
         Button(onClick = onOpenAccessibilitySettings, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.action_open_accessibility_settings))
+            Text(
+                stringResource(
+                    if (health == com.rewardadguard.app.service.ServiceHealth.ENABLED_BUT_DISCONNECTED) {
+                        R.string.action_reopen_accessibility_settings
+                    } else {
+                        R.string.action_open_accessibility_settings
+                    }
+                )
+            )
         }
     }
 }

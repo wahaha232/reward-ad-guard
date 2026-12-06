@@ -5,8 +5,22 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
+
+/**
+ * High-level accessibility binding health.
+ *
+ * Distinguishes "not enabled by user" from the OEM / HyperOS dead-binding state
+ * where the system toggle is still ON (`enabled == true`) yet the service
+ * process was killed or unbound (`connected == false`).
+ */
+enum class ServiceHealth {
+    CONNECTED,
+    ENABLED_BUT_DISCONNECTED,
+    DISABLED
+}
 
 /**
  * Helpers for the system Accessibility settings.
@@ -16,6 +30,38 @@ import android.text.TextUtils
  * and only *read* the current state.
  */
 object ServiceAccess {
+
+    /** Pure health classification for UI and unit tests. */
+    fun evaluateHealth(enabled: Boolean, connected: Boolean): ServiceHealth = when {
+        connected -> ServiceHealth.CONNECTED
+        enabled -> ServiceHealth.ENABLED_BUT_DISCONNECTED
+        else -> ServiceHealth.DISABLED
+    }
+
+    /** True when the app is exempt from Doze / battery optimization restrictions. */
+    fun isBatteryOptimizationIgnored(context: Context): Boolean = runCatching {
+        val pm = context.getSystemService(PowerManager::class.java) ?: return true
+        pm.isIgnoringBatteryOptimizations(context.packageName)
+    }.getOrDefault(true)
+
+    /**
+     * Prompts the user to exempt this app from battery optimizations (or falls
+     * back to the system battery optimization list / app details).
+     */
+    fun openBatteryOptimizationSettings(context: Context) {
+        val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            .setData(Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(request) }.isSuccess) return
+
+        val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(list) }.isSuccess) return
+
+        runCatching {
+            context.startActivity(appDetailsIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
 
     /** Component name of [RewardAdAccessibilityService] for this app. */
     fun component(context: Context): ComponentName =

@@ -39,6 +39,7 @@
     <!-- ============ Dashboard ============ -->
     <string name="dashboard_subtitle">偵測並封鎖您所選 App 中的外部廣告跳轉。</string>
     <string name="dashboard_status_not_connected">未連線</string>
+    <string name="dashboard_status_disconnected_while_enabled">連線中斷</string>
     <string name="dashboard_status_monitoring">監看中</string>
     <string name="dashboard_status_idle">待機</string>
     <string name="dashboard_mode_value">模式：%1$s</string>
@@ -55,6 +56,10 @@
     <string name="dashboard_label_source_app">來源 App</string>
     <string name="dashboard_label_foreground_app">前景 App</string>
     <string name="dashboard_service_warning">無障礙服務已關閉，因此目前無法偵測任何東西。請到系統的無障礙設定中啟用「獎勵廣告守衛」。</string>
+    <string name="dashboard_service_disconnected_warning">系統無障礙開關目前為開啟，但服務實際上已被系統中斷連線。請點下方按鈕進入無障礙設定，將「獎勵廣告守衛」關閉再重新開啟即可恢復。</string>
+    <string name="dashboard_battery_warning">電池省電限制尚未關閉，待機時系統可能會中止無障礙服務，建議改為「無限制」。</string>
+    <string name="action_reopen_accessibility_settings">前往無障礙設定重新啟用</string>
+    <string name="action_ignore_battery_optimization">設為電池無限制</string>
 
     <string name="dashboard_now_title">目前狀態</string>
     <string name="dashboard_now_subtitle">只在真實事件發生時更新，不輪詢。</string>
@@ -201,6 +206,8 @@
     <string name="channel_name">防護狀態</string>
     <string name="notification_title">獎勵廣告守衛正在監看</string>
     <string name="notification_text">您選擇的獎勵 App 正受到保護。</string>
+    <string name="notification_service_disconnected_title">獎勵廣告守衛無障礙服務已中斷</string>
+    <string name="notification_service_disconnected_text">無障礙開關仍開啟但連線已被系統中斷，點此前往無障礙設定關閉再重新開啟即可恢復。</string>
 
     <!-- ============ Legacy / system labels ============ -->
     <string name="service_running">運作中</string>
