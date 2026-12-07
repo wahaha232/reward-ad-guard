@@ -38,11 +38,11 @@ jobs:
       SEMGREP_VERSION: "1.188.0"
       MOBSFSCAN_VERSION: "1.2.0"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -112,6 +112,7 @@ jobs:
               return int(p.read_text().strip()) if p.exists() else None
 
           block, info, lines = [], [], []
+          low = 0  # INFO 等級只計數，細節看 Artifacts
 
           # 1. gitleaks：任何一筆都擋
           gl = load("gitleaks.json")
@@ -133,7 +134,12 @@ jobs:
                   sev = r.get("extra", {}).get("severity", "INFO")
                   cnt[sev] = cnt.get(sev, 0) + 1
                   msg = f"[Semgrep {sev}] {r.get('check_id','').split('.')[-1]} {r.get('path')}:{r.get('start',{}).get('line')}"
-                  (block if sev == "ERROR" else info).append(msg)
+                  if sev == "ERROR":
+                      block.append(msg)
+                  elif sev == "WARNING":
+                      info.append(msg)
+                  else:
+                      low += 1
               lines.append(f"- Semgrep：{cnt or '無'}")
 
           # 3. OSV：CVSS >= 7.0 擋；128 = 找不到套件清單檔
@@ -172,7 +178,12 @@ jobs:
                       for f in files:
                           n += 1
                           msg = f"[mobsfscan {sev}] {rid} {f.get('file_path','(manifest/設定)')}:{(f.get('match_lines') or [''])[0]}"
-                          (block if sev == "ERROR" else info).append(msg)
+                          if sev == "ERROR":
+                              block.append(msg)
+                          elif sev == "WARNING":
+                              info.append(msg)
+                          else:
+                              low += 1
                   lines.append(f"- mobsfscan：{n} 筆")
 
           out = ["## 資安檢查結果", ""]
@@ -181,7 +192,9 @@ jobs:
           if block:
               out += ["### 高風險（擋發版）", *[f"- {b}" for b in block[:200]], ""]
           if info:
-              out += [f"### 中低風險（只列出，共 {len(info)} 筆）", *[f"- {i}" for i in info[:200]], ""]
+              out += [f"### 中風險（只列出，共 {len(info)} 筆）", *[f"- {i}" for i in info[:200]], ""]
+          if low:
+              out += [f"低風險／資訊類 {low} 筆，只計數，細節看報告檔。", ""]
           out.append("詳細報告：本次執行的 Artifacts → security-reports")
           text = "\n".join(out)
           (R / "summary.md").write_text(text, encoding="utf-8")
@@ -195,7 +208,7 @@ jobs:
 
       - name: 上傳報告
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: security-reports
           path: sec-reports/
