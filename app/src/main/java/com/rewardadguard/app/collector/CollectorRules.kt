@@ -506,6 +506,37 @@ object CollectorRules {
             bounds.right <= screenWidth && bounds.bottom <= screenHeight &&
             bounds.area <= (screenWidth.toLong() * screenHeight * maxAreaRatio).toLong()
 
+    // ------------------------------------------------------------ join buttons
+
+    /** Labels that say the activity is already joined: never a join button. */
+    val JOIN_DONE_TERMS = listOf("已參加", "參加中", "已報名", "已加入")
+
+    /** Short answers of a "join this activity?" confirm sheet. */
+    val JOIN_CONFIRM_TERMS = listOf("確定", "確認", "好", "好的", "OK", "我知道了")
+
+    /**
+     * The [AppProfile.joinTerms] button of [tab] (HAHAGO 365's 「參加」), or
+     * null. Exact labels only and inside the page, never the status bar or
+     * the bottom tab bar.
+     */
+    fun findJoinButton(snapshot: Snapshot, profile: AppProfile, tab: String): TextBoxMatch? {
+        val terms = profile.joinTerms[tab].orEmpty()
+        if (terms.isEmpty()) return null
+        return snapshot.matches(terms, JOIN_DONE_TERMS, terms).firstOrNull { match ->
+            val cy = match.centerY
+            validTapBounds(match.bounds, snapshot.width, snapshot.height) &&
+                cy > snapshot.height * 0.1 && cy < snapshot.height * 0.88
+        }
+    }
+
+    /** An exact confirm button ([JOIN_CONFIRM_TERMS]) in the page area, or null. */
+    fun findJoinConfirm(snapshot: Snapshot): TextBoxMatch? =
+        snapshot.matches(JOIN_CONFIRM_TERMS, emptyList(), JOIN_CONFIRM_TERMS).firstOrNull { match ->
+            val cy = match.centerY
+            validTapBounds(match.bounds, snapshot.width, snapshot.height) &&
+                cy > snapshot.height * 0.15 && cy < snapshot.height * 0.88
+        }
+
     // ------------------------------------------------------------ dialogs
 
     /** The central text line that proves a dialog ("恭喜", "您獲得了"). */

@@ -224,6 +224,7 @@ class CollectorEngine(
                     tabsOpened++
                     awaitTabSettled(tab)
                     dismissPopups()
+                    joinTabActivity(tab)
                     val scroll = profile.tabScrolls[tab]
                     if (scroll != null && !scroll.horizontal) scrollToTop()
                     var scrolled = 0
@@ -674,6 +675,49 @@ class CollectorEngine(
             )
             actor.tap(target.centerX, target.centerY)
             delay(1_500L)
+        }
+    }
+
+    /**
+     * Presses [tab]'s [AppProfile.joinTerms] button when it is there (HAHAGO
+     * 365's weekly 「參加」, 2026-12-07), answers a confirm sheet if one
+     * appears, and never counts it as a reward. At most [MAX_JOIN_TAPS] taps.
+     */
+    private suspend fun joinTabActivity(tab: String) {
+        if (scanOnly || blockedBy != null || profile.joinTerms[tab].isNullOrEmpty()) return
+        var taps = 0
+        while (taps < MAX_JOIN_TAPS && awaitRunning()) {
+            val snapshot = readPlain("join_${tab}_$taps")
+            if (isWrongPackage(snapshot)) return
+            val confirm = if (taps > 0) CollectorRules.findJoinConfirm(snapshot) else null
+            if (confirm != null) {
+                recorder.event("join_confirm", fields = mapOf("tab" to tab, "text" to confirm.text))
+                actor.tap(confirm.centerX, confirm.centerY)
+                delay(1_500L)
+                continue
+            }
+            val join = CollectorRules.findJoinButton(snapshot, profile, tab)
+            if (join == null) {
+                if (taps > 0) {
+                    recorder.event("joined", fields = mapOf("tab" to tab))
+                    publish("${profile.name}：已參加活動")
+                }
+                return
+            }
+            taps++
+            recorder.event(
+                "join_tap",
+                fields = mapOf("tab" to tab, "text" to join.text, "x" to join.centerX, "y" to join.centerY)
+            )
+            actor.tap(join.centerX, join.centerY)
+            delay(2_000L)
+        }
+        val after = readPlain("join_${tab}_after")
+        if (CollectorRules.findJoinButton(after, profile, tab) != null) {
+            recorder.event("join_failed", fields = mapOf("tab" to tab))
+            publish("${profile.name}：「參加」按了沒反應，請手動參加活動")
+        } else if (taps > 0) {
+            recorder.event("joined", fields = mapOf("tab" to tab))
         }
     }
 
@@ -4249,6 +4293,8 @@ class CollectorEngine(
         private const val TAB_SETTLE_POLLS = 4
         private const val TAB_SETTLE_MIN_BOXES = 15
         private const val POPUP_ATTEMPTS = 3
+        /** Taps of a [AppProfile.joinTerms] button (and its confirm sheet) per tab visit. */
+        private const val MAX_JOIN_TAPS = 3
         private const val NO_CANDIDATE_RETRIES = 2
         private const val INFO_DIALOG_RETRIES = 1
         private const val INFO_RETRY_WAIT_MILLIS = 8_000L

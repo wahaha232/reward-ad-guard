@@ -109,7 +109,14 @@ data class AppProfile(
      * 每月任務 page keeps 簽到 / 前往 enabled as nodes and only greys the pill
      * (2026-12-02). Off by default so other apps' grey handling is unchanged.
      */
-    val skipGreyButtons: Boolean = false
+    val skipGreyButtons: Boolean = false,
+    /**
+     * Per tab: a button that must be pressed before that app's rewards can be
+     * collected, and is not a reward itself (HAHAGO 365, 2026-12-07: the weekly
+     * 全民365 活動 shows 「參加」 until joined; the 個人 > 任務 rewards need it).
+     * Exact labels only; tapped on entering the tab and never counted.
+     */
+    val joinTerms: Map<String, List<String>> = emptyMap()
 ) {
 
     fun scaledTabPoint(tab: String, screenWidth: Int, screenHeight: Int): Pair<Int, Int>? {
@@ -306,7 +313,11 @@ object CollectorProfiles {
         skipNoRewardRepeat = true,
         // 每月任務 (2026-12-02): the completed 簽到 pill is grey, yet its node
         // still says enabled and was tapped 9 times in one run.
-        skipGreyButtons = true
+        skipGreyButtons = true,
+        // 365 > 全民365 (user, 2026-12-07): until this week's 活動 is joined
+        // there is a green 「參加」 under 活動統計期間, and 個人 > 任務 rewards
+        // cannot be claimed. 365 comes before 任務 in collectionTabs.
+        joinTerms = mapOf("365" to listOf("參加", "立即參加"))
     )
 
     val LINE_WALK = AppProfile(
