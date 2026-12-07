@@ -59,7 +59,7 @@ jobs:
           grep " osv-scanner_linux_amd64\$" osv-scanner_SHA256SUMS | sha256sum -c -
           mv osv-scanner_linux_amd64 osv-scanner && chmod +x gitleaks osv-scanner
           echo "$BIN" >> "$GITHUB_PATH"
-          python -m pip install --quiet "semgrep==${SEMGREP_VERSION}" "mobsfscan==${MOBSFSCAN_VERSION}"
+          python -m pip install --quiet "semgrep==${SEMGREP_VERSION}"
 
       - name: gitleaks（金鑰外洩）
         run: |
@@ -87,8 +87,11 @@ jobs:
           if ! git ls-files | grep -q 'AndroidManifest.xml$'; then
             echo "不是 Android 專案，略過"; exit 0
           fi
+          # mobsfscan 綁定舊版 semgrep，裝在獨立 venv 避免衝突
+          python -m venv "$RUNNER_TEMP/mobsf"
+          "$RUNNER_TEMP/mobsf/bin/pip" install --quiet "mobsfscan==${MOBSFSCAN_VERSION}"
           set +e
-          mobsfscan --json -o sec-reports/mobsfscan.json .
+          "$RUNNER_TEMP/mobsf/bin/mobsfscan" --json -o sec-reports/mobsfscan.json .
           echo $? > sec-reports/mobsfscan.exit
 
       - name: 彙整結果並判定
