@@ -44,11 +44,23 @@ env:
   EXPECTED_CERT: 49bde8736fe33c85b157ae0b3de1afa0c7ed7e31b8543a829a2caadde58535c0
 
 jobs:
-  build:
+  # 資安檢查：推送時只報告（不擋編譯），發版時必須通過
+  security:
     if: github.actor == github.repository_owner
+    uses: ./.github/workflows/security.yml
+
+  build:
+    needs: security
+    if: ${{ !cancelled() && github.actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - name: 資安關卡（發版必須通過資安檢查）
+        if: (github.ref_type == 'tag' || inputs.publish) && needs.security.result != 'success'
+        run: |
+          echo "::error::資安檢查未通過（結果：${{ needs.security.result }}），停止發版。請看 Security Scan 的摘要與 security-reports。"
+          exit 1
+
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0

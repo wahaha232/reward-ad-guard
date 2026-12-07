@@ -1,0 +1,199 @@
+# 資安檢查（共用範本：wahaha232/ai-global-rules/templates/security/security.yml）
+#
+# 檢查項目：
+#   1. gitleaks   ：整個 git 歷史有沒有提交過密碼、Token、金鑰
+#   2. Semgrep    ：原始碼漏洞（規則集 p/default，ERROR 級擋發版）
+#   3. OSV-Scanner：第三方套件已知漏洞（CVSS >= 7.0，即 HIGH/CRITICAL 擋發版）
+#   4. mobsfscan  ：Android 專案才跑（ERROR 級擋發版）
+#
+# 觸發方式：
+#   - 發版 workflow 用 `uses: ./.github/workflows/security.yml` 呼叫；發版前必須通過
+#   - 每週一自動掃一次（新公布的套件漏洞也會被抓到）
+#   - Actions 頁面手動執行
+#
+# 誤報／已評估可接受的項目（每一條都要寫原因）：
+#   - gitleaks ：根目錄 .gitleaksignore 放 Fingerprint，或程式碼行尾加 `gitleaks:allow`
+#   - Semgrep  ：程式碼行尾加 `# nosemgrep: <rule-id>`，或用 .semgrepignore 排除檔案
+#   - OSV      ：根目錄 osv-scanner.toml 加 [[IgnoredVulns]]（id、reason、effectiveUntil）
+#   - mobsfscan：根目錄 .mobsf 的 ignore-rules
+name: Security Scan
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: 資安檢查
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      OSV_VERSION: "2.7.1"
+      SEMGREP_VERSION: "1.188.0"
+      MOBSFSCAN_VERSION: "1.2.0"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安裝掃描工具（固定版本＋校驗 SHA-256）
+        run: |
+          BIN="$RUNNER_TEMP/secbin"; mkdir -p "$BIN"; cd "$BIN"
+          GL="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${GL}"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " ${GL}\$" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+          tar xzf "$GL" gitleaks
+          curl -sSfLO "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          curl -sSfLO "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_SHA256SUMS"
+          grep " osv-scanner_linux_amd64\$" osv-scanner_SHA256SUMS | sha256sum -c -
+          mv osv-scanner_linux_amd64 osv-scanner && chmod +x gitleaks osv-scanner
+          echo "$BIN" >> "$GITHUB_PATH"
+          python -m pip install --quiet "semgrep==${SEMGREP_VERSION}" "mobsfscan==${MOBSFSCAN_VERSION}"
+
+      - name: gitleaks（金鑰外洩）
+        run: |
+          mkdir -p sec-reports
+          set +e
+          gitleaks git . --redact --no-banner --exit-code 0 \
+            --report-format json --report-path sec-reports/gitleaks.json
+          echo $? > sec-reports/gitleaks.exit
+
+      - name: Semgrep（原始碼漏洞）
+        run: |
+          set +e
+          semgrep scan --config p/default --metrics=off --disable-version-check \
+            --json --output sec-reports/semgrep.json .
+          echo $? > sec-reports/semgrep.exit
+
+      - name: OSV-Scanner（套件漏洞）
+        run: |
+          set +e
+          osv-scanner scan source -r --format json --output sec-reports/osv.json .
+          echo $? > sec-reports/osv.exit
+
+      - name: mobsfscan（Android）
+        run: |
+          if ! git ls-files | grep -q 'AndroidManifest.xml$'; then
+            echo "不是 Android 專案，略過"; exit 0
+          fi
+          set +e
+          mobsfscan --json -o sec-reports/mobsfscan.json .
+          echo $? > sec-reports/mobsfscan.exit
+
+      - name: 彙整結果並判定
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, sys
+          R = pathlib.Path("sec-reports")
+          def load(name):
+              p = R / name
+              if not p.exists() or p.stat().st_size == 0:
+                  return None
+              try:
+                  return json.loads(p.read_text(encoding="utf-8"))
+              except Exception:
+                  return None
+          def code(name):
+              p = R / name
+              return int(p.read_text().strip()) if p.exists() else None
+
+          block, info, lines = [], [], []
+
+          # 1. gitleaks：任何一筆都擋
+          gl = load("gitleaks.json")
+          if gl is None:
+              block.append("gitleaks 沒有產生報告（工具執行失敗）")
+          else:
+              for f in gl:
+                  block.append(f"[金鑰外洩] {f.get('RuleID')} {f.get('File')}:{f.get('StartLine')} commit {str(f.get('Commit'))[:8]} fingerprint `{f.get('Fingerprint')}`")
+          lines.append(f"- gitleaks：{0 if gl is None else len(gl)} 筆")
+
+          # 2. Semgrep：ERROR 擋，其餘列出
+          sg = load("semgrep.json")
+          if sg is None:
+              block.append("Semgrep 沒有產生報告（工具執行失敗）")
+              lines.append("- Semgrep：執行失敗")
+          else:
+              cnt = {}
+              for r in sg.get("results", []):
+                  sev = r.get("extra", {}).get("severity", "INFO")
+                  cnt[sev] = cnt.get(sev, 0) + 1
+                  msg = f"[Semgrep {sev}] {r.get('check_id','').split('.')[-1]} {r.get('path')}:{r.get('start',{}).get('line')}"
+                  (block if sev == "ERROR" else info).append(msg)
+              lines.append(f"- Semgrep：{cnt or '無'}")
+
+          # 3. OSV：CVSS >= 7.0 擋；128 = 找不到套件清單檔
+          oc = code("osv.exit")
+          osv = load("osv.json")
+          if oc == 128:
+              lines.append("- OSV-Scanner：找不到 lockfile／套件清單檔，未檢查套件漏洞（Gradle 專案請改看 Dependabot）")
+          elif osv is None:
+              block.append(f"OSV-Scanner 沒有產生報告（結束碼 {oc}）")
+          else:
+              n = 0
+              for res in osv.get("results", []):
+                  src = res.get("source", {}).get("path", "")
+                  for pkg in res.get("packages", []):
+                      p = pkg.get("package", {})
+                      for g in pkg.get("groups", []):
+                          n += 1
+                          try:
+                              s = float(g.get("max_severity") or 0)
+                          except ValueError:
+                              s = 0.0
+                          msg = f"[套件漏洞 CVSS {g.get('max_severity') or '未知'}] {p.get('ecosystem')}:{p.get('name')}@{p.get('version')} {','.join(g.get('ids', [])[:3])} ({os.path.relpath(src) if src else ''})"
+                          (block if s >= 7.0 else info).append(msg)
+              lines.append(f"- OSV-Scanner：{n} 組漏洞")
+
+          # 4. mobsfscan：ERROR 擋
+          if (R / "mobsfscan.exit").exists():
+              ms = load("mobsfscan.json")
+              if ms is None:
+                  block.append("mobsfscan 沒有產生報告（工具執行失敗）")
+              else:
+                  n = 0
+                  for rid, v in (ms.get("results") or {}).items():
+                      sev = v.get("metadata", {}).get("severity", "INFO")
+                      files = v.get("files") or [{}]
+                      for f in files:
+                          n += 1
+                          msg = f"[mobsfscan {sev}] {rid} {f.get('file_path','(manifest/設定)')}:{(f.get('match_lines') or [''])[0]}"
+                          (block if sev == "ERROR" else info).append(msg)
+                  lines.append(f"- mobsfscan：{n} 筆")
+
+          out = ["## 資安檢查結果", ""]
+          out.append("### ❌ 未通過：有高風險項目，不可發版" if block else "### ✅ 通過：沒有高風險項目")
+          out += ["", *lines, ""]
+          if block:
+              out += ["### 高風險（擋發版）", *[f"- {b}" for b in block[:200]], ""]
+          if info:
+              out += [f"### 中低風險（只列出，共 {len(info)} 筆）", *[f"- {i}" for i in info[:200]], ""]
+          out.append("詳細報告：本次執行的 Artifacts → security-reports")
+          text = "\n".join(out)
+          (R / "summary.md").write_text(text, encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write(text + "\n")
+          print(text)
+          for b in block[:50]:
+              print(f"::error::{b}")
+          sys.exit(1 if block else 0)
+          PY
+
+      - name: 上傳報告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: sec-reports/
+          retention-days: 30
