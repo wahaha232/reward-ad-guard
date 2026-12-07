@@ -492,6 +492,7 @@ class CollectorEngine(
                     if (tabRestarts >= MAX_TAB_RESTARTS) {
                         reason = "stuck_no_tabs"
                         recorder.event("stuck_no_tabs", fields = mapOf("restarts" to tabRestarts))
+                        saveCurrentScreen("stuck_no_tabs")
                         break@sweeps
                     }
                     tabRestarts++
@@ -644,6 +645,9 @@ class CollectorEngine(
                 return@repeat
             }
             recorder.event("not_ready", fields = mapOf("attempt" to index + 1))
+            if (index == 0 || index == READY_ATTEMPTS - 1) {
+                saveCurrentScreen("not_ready_${index + 1}")
+            }
             delay(2_000L)
         }
     }
@@ -1038,6 +1042,7 @@ class CollectorEngine(
                         "confirm_reward",
                         fields = mapOf("text" to confirm.text, "x" to confirm.centerX, "y" to confirm.centerY)
                     )
+                    recorder.shot(frame.bitmap, "${label}_confirm_reward")
                     actor.tap(confirm.centerX, confirm.centerY)
                     delay(1_000L)
                     return "confirmed"
@@ -1086,6 +1091,17 @@ class CollectorEngine(
             delay(LATE_CONFIRM_POLL_MILLIS)
             val snapshot = readPlain("${label}_late_confirm_${index++}")
             if (isWrongPackage(snapshot) || CollectorRules.isUserShade(snapshot.foregroundPackage)) continue
+            CollectorRules.refusalText(snapshot)?.let { refusal ->
+                recorder.event("claim_refused", fields = mapOf("text" to label, "message" to refusal, "late" to true))
+                saveCurrentScreen("${label}_refused")
+                val close = snapshot.find(CollectorRules.REFUSAL_CLOSE_TERMS)
+                    ?.let { Target(it.text, it.bounds, it.score, it.source.name.lowercase()) }
+                if (close != null) {
+                    actor.tap(close.centerX, close.centerY)
+                    delay(1_000L)
+                }
+                return false
+            }
             val confirm = watch.confirmOn(snapshot) ?: continue
             recorder.event(
                 "confirm_reward",
@@ -1096,6 +1112,7 @@ class CollectorEngine(
                     "late" to true
                 )
             )
+            saveCurrentScreen("${label}_confirm_reward_late")
             actor.tap(confirm.centerX, confirm.centerY)
             delay(1_000L)
             return true
@@ -1176,6 +1193,7 @@ class CollectorEngine(
             if (CollectorRules.isDialog(snapshot, profile)) {
                 CollectorRules.findDialogConfirm(snapshot, profile)?.let { confirm ->
                     recorder.event("confirm_reward", fields = mapOf("text" to confirm.text))
+                    saveCurrentScreen("${label}_confirm_reward")
                     actor.tap(confirm.centerX, confirm.centerY)
                     delay(1_000L)
                     return "confirmed"
@@ -1371,6 +1389,7 @@ class CollectorEngine(
             if (RewardConfirmation.hasRewardDialog(snapshot, profile)) {
                 recorder.event("reward_confirmed", message = "reward dialog")
                 CollectorRules.findDialogConfirm(snapshot, profile)?.let { confirm ->
+                    saveCurrentScreen("${label}_confirm_reward")
                     actor.tap(confirm.centerX, confirm.centerY)
                     delay(1_200L)
                 }
@@ -1647,6 +1666,7 @@ class CollectorEngine(
         var lastScreen = ""
         var lastSignature: IntArray? = null
         var playEndCardSince = -1L
+        var playEndCardTaps = 0
         var openStoreSince = -1L
         var openStoreTaps = 0
         var stuck = false
@@ -1654,6 +1674,7 @@ class CollectorEngine(
         var loadingSince = -1L
         var keepWatchTaps = 0
         var sawSdkPage = false
+        var molocoExtended = false
 
         while (true) {
             if (!awaitRunning()) return "stopped"
@@ -1682,6 +1703,10 @@ class CollectorEngine(
                 if (index == 0) recorder.shot(frame.bitmap, "${label}_ad_first")
                 index++
                 lastAdFrameAt = activeNow()
+                if (!molocoExtended && snapshot.foregroundActivity?.contains("moloco", ignoreCase = true) == true) {
+                    molocoExtended = true
+                    deadline = maxOf(deadline, segmentStart + MOLOCO_AD_TIMEOUT_MILLIS)
+                }
                 recorder.event(
                     "ad_frame",
                     fields = mapOf(
@@ -2055,14 +2080,33 @@ class CollectorEngine(
                 }
 
                 if (CollectorRules.isPlayStoreEndCard(snapshot)) {
-                    // Only "Skip to Google Play" is left: give an X a few
-                    // seconds to appear, then leave instead of waiting two
-                    // minutes for nothing (2026-11-14 10:41-10:43).
+                    // Only "Skip to Google Play" is left: wait 8 s for an X; if
+                    // none appears, tap it once (at most once per ad) so the store
+                    // opens and Back returns to the ad where X appears (2026-12-07).
+                    // If the same screen persists after that tap, abandon it.
                     if (playEndCardSince < 0L) {
                         playEndCardSince = activeNow()
                         recorder.event("ad_play_endcard")
                         recorder.shot(frame.bitmap, "${label}_play_endcard")
                     } else if (activeNow() - playEndCardSince >= PLAY_ENDCARD_GRACE_MILLIS) {
+                        val skipBtn = if (playEndCardTaps < MAX_PLAY_ENDCARD_TAPS) {
+                            CollectorRules.findPlayStoreEndCardButton(snapshot)
+                        } else {
+                            null
+                        }
+                        if (skipBtn != null) {
+                            playEndCardTaps++
+                            playEndCardSince = -1L
+                            recorder.event(
+                                "ad_play_endcard_tap",
+                                fields = mapOf("count" to playEndCardTaps, "x" to skipBtn.bounds.centerX, "y" to skipBtn.bounds.centerY)
+                            )
+                            recorder.shot(frame.bitmap, "${label}_play_endcard_tap")
+                            actor.tap(skipBtn.bounds.centerX, skipBtn.bounds.centerY)
+                            delay(2_500L)
+                            lastProgressAt = activeNow()
+                            continue
+                        }
                         stuck = true
                         break
                     }
@@ -2618,14 +2662,17 @@ class CollectorEngine(
     /**
      * InMobi's ads are the ones that hang (2026-11-17: 109 of the run's ad
      * frames, one stuck for two minutes before the app was restarted): give
-     * them 60 s instead of the profile's 120 s.
+     * them 60 s instead of the profile's 120 s. Moloco ads average 107 s and
+     * reach 138 s (2026-12-07), so relax their timeout to 150 s.
      */
     private fun adTimeoutNow(): Long {
         val activity = foreground().activity.orEmpty()
-        return if (activity.contains("inmobi", ignoreCase = true)) {
-            minOf(profile.adTimeoutMillis, INMOBI_AD_TIMEOUT_MILLIS)
-        } else {
-            profile.adTimeoutMillis
+        return when {
+            activity.contains("inmobi", ignoreCase = true) ->
+                minOf(profile.adTimeoutMillis, INMOBI_AD_TIMEOUT_MILLIS)
+            activity.contains("moloco", ignoreCase = true) ->
+                maxOf(profile.adTimeoutMillis, MOLOCO_AD_TIMEOUT_MILLIS)
+            else -> profile.adTimeoutMillis
         }
     }
 
@@ -3221,8 +3268,21 @@ class CollectorEngine(
         return false
     }
 
+    /** Dismisses the "+60 Watch videos" dialog on the Invite page if it is open. */
+    private suspend fun czDismissWatchDialog(snapshot: Snapshot, label: String): Snapshot? {
+        if (!CashzineRules.isWatchVideosDialog(snapshot)) return snapshot
+        val close = CashzineRules.watchDialogCloseButton(snapshot)
+        if (close != null) {
+            czTap(close, "cz_watch_dialog_close")
+        } else {
+            actor.back()
+        }
+        delay(1_200L)
+        return czScreen("${label}_watch_dismissed")
+    }
+
     /** The Invite page (either top tab). */
-    private suspend fun czOpenInvite(label: String): Snapshot? {
+    private suspend fun czOpenInvite(label: String, keepWatchDialog: Boolean = false): Snapshot? {
         if (!czHome("${label}_home")) return null
         val home = czScreen("${label}_bar") ?: return null
         val invite = CashzineRules.bottomTab(home, "Invite")
@@ -3232,7 +3292,10 @@ class CollectorEngine(
         }
         czTap(invite, "cz_tab_invite")
         delay(2_000L)
-        val page = czScreen("${label}_invite") ?: return null
+        var page = czScreen("${label}_invite") ?: return null
+        if (!keepWatchDialog && CashzineRules.isWatchVideosDialog(page)) {
+            page = czDismissWatchDialog(page, label) ?: return null
+        }
         if (!CashzineRules.onInvitePage(page)) {
             recorder.event("cz_invite_not_open")
             saveCurrentScreen("${label}_invite_unknown")
@@ -3307,20 +3370,33 @@ class CollectorEngine(
         val awardedNow = after != null && CashzineRules.awarded(after) &&
             (outcome in AD_PLAYED_OUTCOMES || !alreadyAwarded)
         val amount = after?.let { CashzineRules.awardedAmount(it) }
+        val beforeDialogBalance = CashzineRules.watchDialogBalance(before)
+        val afterDialogBalance = after?.let { CashzineRules.watchDialogBalance(it) }
+        val balanceRose = beforeDialogBalance != null && afterDialogBalance != null &&
+            afterDialogBalance > beforeDialogBalance && outcome in AD_PLAYED_OUTCOMES
+        val confirmedAmount = amount ?: if (balanceRose) afterDialogBalance!! - beforeDialogBalance!! else null
         // "ad_closed" / "ad_ended" come back only after confirmAppReward saw
         // the reward dialog (and pressed the check-in's OK itself, 13:24).
-        val ok = awardedNow || rewardEvidence || outcome == "confirmed" || outcome == "awarded_at_once" ||
+        val ok = awardedNow || balanceRose || rewardEvidence || outcome == "confirmed" || outcome == "awarded_at_once" ||
             outcome == "ad_closed" || outcome == "ad_ended"
         if (outcome in AD_PLAYED_OUTCOMES) ads++
         if (ok) {
             rewards++
-            recorder.event("reward_collected", fields = mapOf("kind" to label, "amount" to amount, "count" to rewards))
+            recorder.event(
+                "reward_collected",
+                fields = mapOf(
+                    "kind" to label,
+                    "amount" to confirmedAmount,
+                    "count" to rewards,
+                    "balanceConfirmed" to balanceRose
+                )
+            )
             czRecordAction(
                 action = "CZ_REWARD",
-                detail = "kind=$label amount=${amount ?: "?"} count=$rewards outcome=$outcome",
+                detail = "kind=$label amount=${confirmedAmount ?: "?"} count=$rewards outcome=$outcome",
                 shotLabel = "${label}_claimed"
             )
-            publish("CASHZINE：${amount?.let { "+$it" } ?: "已領取"}（已收 $rewards）")
+            publish("CASHZINE：${confirmedAmount?.let { "+$it" } ?: "已領取"}（已收 $rewards）")
         } else {
             if (outcome in AD_PLAYED_OUTCOMES) unconfirmed++
             recorder.event("cz_reward_unconfirmed", fields = mapOf("label" to label, "outcome" to outcome))
@@ -3397,7 +3473,21 @@ class CollectorEngine(
             recorder.event("cz_watch_cooldown", fields = mapOf("dueInSeconds" to (czWatchDueAt - now) / 1000))
             return
         }
-        val page = czOpenInvite("cz_watch") ?: return
+        val page = czOpenInvite("cz_watch", keepWatchDialog = true) ?: return
+        if (CashzineRules.isWatchVideosDialog(page)) {
+            // The +60 dialog was already open over Invite: use it directly.
+            val button = CashzineRules.watchVideosButton(page)
+            if (button != null) {
+                publish("CASHZINE：每小時 +60（看廣告）")
+                if (czTap(button, "cz_watch_tap")) {
+                    if (czAdReward("cz_watch60", page)) {
+                        czWatchDueAt = System.currentTimeMillis() + CashzineRules.WATCH_COOLDOWN_MILLIS
+                    }
+                }
+            }
+            czScreen("cz_watch_post")?.let { czDismissWatchDialog(it, "cz_watch_post") }
+            return
+        }
         when (val state = CashzineRules.watchState(page)) {
             is CashzineRules.WatchState.Cooldown -> {
                 czWatchDueAt = System.currentTimeMillis() + state.millis
@@ -3425,6 +3515,7 @@ class CollectorEngine(
                 if (czAdReward("cz_watch60", sheet)) {
                     czWatchDueAt = System.currentTimeMillis() + CashzineRules.WATCH_COOLDOWN_MILLIS
                 }
+                czScreen("cz_watch_post")?.let { czDismissWatchDialog(it, "cz_watch_post") }
             }
         }
     }
@@ -4248,10 +4339,12 @@ class CollectorEngine(
         /** Home on screen this soon after the run's own Home press is the run's. */
         private const val OWN_HOME_GRACE_MILLIS = 5_000L
         private const val INMOBI_AD_TIMEOUT_MILLIS = 60_000L
+        private const val MOLOCO_AD_TIMEOUT_MILLIS = 150_000L
         private const val TAB_SEARCH_SCROLLS = 4
         private const val MAX_SUB_PAGE_REOPENS = 2
         private const val SCROLL_TOP_SWIPES = 6
         private const val PLAY_ENDCARD_GRACE_MILLIS = 8_000L
+        private const val MAX_PLAY_ENDCARD_TAPS = 1
         private const val OPEN_STORE_GRACE_MILLIS = 6_000L
         private const val MAX_OPEN_STORE_TAPS = 2
         // 3 ran out after 30 minutes of BITWALK's stuck MBridge ads (2026-11-16).

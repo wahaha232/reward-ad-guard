@@ -130,7 +130,57 @@ object CashzineRules {
         exact(snapshot, name) { it.bottom <= snapshot.height * 0.10 }?.target("top_tab")
 
     fun onInvitePage(snapshot: Snapshot): Boolean =
-        topTab(snapshot, "Invitation") != null && topTab(snapshot, "Offer") != null
+        (topTab(snapshot, "Invitation") != null && topTab(snapshot, "Offer") != null) ||
+            isWatchVideosDialog(snapshot)
+
+    /**
+     * The "+60" sheet ("Watch videos to get rewards / Watch videos + 60 coins /
+     * My balance: N Coins") sitting over the Invite page. After a +60 ad the
+     * sheet stays up and hides the Invitation/Offer nodes, which used to make
+     * every later step fail with `cz_invite_not_open` (2026-12-06).
+     */
+    fun isWatchVideosDialog(snapshot: Snapshot): Boolean {
+        val text = snapshot.looseText
+        if ("watchvideostogetrewards" in text) return true
+        return watchVideosButton(snapshot) != null && "mybalance" in text
+    }
+
+    private val WATCH_DIALOG_BALANCE = Regex("My\\s*balance\\s*[:：]\\s*([\\d,]+)\\s*coins?", RegexOption.IGNORE_CASE)
+
+    /** The coin balance shown on the Watch videos +60 dialog, e.g. "My balance:10790Coins". */
+    fun watchDialogBalance(snapshot: Snapshot): Int? {
+        if (!isWatchVideosDialog(snapshot)) return null
+        for (box in snapshot.boxes) {
+            WATCH_DIALOG_BALANCE.find(box.text)?.let { m ->
+                return m.groupValues[1].replace(",", "").toIntOrNull()
+            }
+        }
+        WATCH_DIALOG_BALANCE.find(snapshot.text)?.let { m ->
+            return m.groupValues[1].replace(",", "").toIntOrNull()
+        }
+        return null
+    }
+
+    /**
+     * Top-right X button of the Watch videos +60 dialog. Prefers a readable X
+     * box in the dialog's upper-right corner, falling back to its fixed screen
+     * ratio (x=85.2%, y=27.3% on 1220x2712, 2026-12-06).
+     */
+    fun watchDialogCloseButton(snapshot: Snapshot): Target? {
+        if (!isWatchVideosDialog(snapshot)) return null
+        val glyph = snapshot.boxes.firstOrNull { box ->
+            val v = TextMatch.normalizeLoose(box.text)
+            val raw = box.text.trim().lowercase()
+            (raw in CollectorRules.CLOSE_GLYPHS || v == "x" || v == "close") &&
+                box.bounds.centerX >= snapshot.width * 0.72 &&
+                box.bounds.centerY in (snapshot.height * 0.18).toInt()..(snapshot.height * 0.42).toInt()
+        }
+        if (glyph != null) return glyph.target("watch_dialog_close")
+        if (snapshot.width <= 0 || snapshot.height <= 0) return null
+        val cx = (snapshot.width * 0.852).toInt()
+        val cy = (snapshot.height * 0.273).toInt()
+        return Target("[X]", Box(cx - 36, cy - 36, cx + 36, cy + 36), 60, "watch_dialog_close_fallback")
+    }
 
     /** The Offer tab's content: the daily check-in card. */
     fun onOfferPage(snapshot: Snapshot): Boolean {

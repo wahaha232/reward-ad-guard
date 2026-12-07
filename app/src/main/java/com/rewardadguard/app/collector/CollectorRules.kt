@@ -442,18 +442,30 @@ object CollectorRules {
 
     val REFUSAL_TERMS = listOf(
         "已上傳過", "已上传过", "今日已簽到", "今天已簽到", "已經簽到", "您已簽到",
-        "已經領取過", "已领取过", "今日已領取", "明天再來", "明日再來",
+        "已經領取過", "已領取過", "已领取过", "今日已領取", "已達成過", "已經達成",
+        "重複領取", "無法重複", "无法重复", "已經領過", "已領過", "今日已達", "已達上限",
+        "明天再來", "明日再來",
         "already claimed", "come back tomorrow"
     )
     val REFUSAL_CLOSE_TERMS = listOf("確認", "確定", "知道了", "關閉", "好的", "OK")
 
     /**
-     * InMobi's end card whose only control is "» Skip to Google Play" (it
-     * opens the store; never tapped). Seen on BITWALK 2026-11-13 16:11 and
-     * 2026-11-14 10:42: waiting cannot end it.
+     * InMobi's end card whose only control is "» Skip to Google Play".
+     * Seen on BITWALK 2026-11-13/14 and 2026-12-07 (18/36 ad_stuck cases):
+     * after waiting [CollectorEngine.PLAY_ENDCARD_GRACE_MILLIS] with no X,
+     * tapping it once opens the store so Back can return to the ad and reveal X.
      */
     fun isPlayStoreEndCard(snapshot: Snapshot): Boolean =
         TextMatch.normalizeLoose("skip to goog").let { it in snapshot.looseText }
+
+    /** The "Skip to Google Play" button on an InMobi play-store end card, or null. */
+    fun findPlayStoreEndCardButton(snapshot: Snapshot): TextBox? {
+        val needle = TextMatch.normalizeLoose("skip to goog")
+        return snapshot.boxes.firstOrNull { box ->
+            needle in TextMatch.normalizeLoose(box.text) &&
+                validTapBounds(box.bounds, snapshot.width, snapshot.height, 0.15)
+        }
+    }
 
     /**
      * True when the screen shows Mintegral's reward video countdown
@@ -541,6 +553,9 @@ object CollectorRules {
 
     /** The central text line that proves a dialog ("恭喜", "您獲得了"). */
     fun dialogAnchor(snapshot: Snapshot, profile: AppProfile): TextBox? {
+        // A refusal notice ("已領取過", "已達成過", ...) is never a reward dialog
+        // even though it may contain "已領取" and a "確認" button (HAHAGO 2026-12-04/07).
+        if (refusalText(snapshot) != null) return null
         val extra = profile.dialogTermsExtra
         val terms = if (hasAppChrome(snapshot, profile)) {
             DIALOG_STRONG_TERMS + extra

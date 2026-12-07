@@ -43,9 +43,12 @@ data class AppProfile(
     val infoDialogTerms: List<String> = emptyList(),
     /**
      * The app's balance on screen; group 1 is the number. A rise after an ad
-     * proves the reward was credited (BITWALK: "0.000269 mBTC").
+     * proves the reward was credited (BITWALK: "0.000269 mBTC", AHEALTH: "80,983").
      */
     val balancePattern: Regex? = null,
+    /** Restrict balance matching to the top/right region when bare numbers appear elsewhere. */
+    val balanceTopRatio: Double = 1.0,
+    val balanceLeftRatio: Double = 0.0,
     /** Extra words that identify a reward dialog (LINE: 張票券／枚金幣). */
     val dialogTermsExtra: List<String> = emptyList(),
     /** Extra phrases that prove an ad is on screen (LINE: 載入中). */
@@ -237,6 +240,11 @@ object CollectorProfiles {
         ),
         chromeTerms = listOf("首頁", "健康年齡", "福利", "禮物商店"),
         pageMarkers = listOf("付款記錄", "瀏覽遊戲", "玩遊戲賺取點數"),
+        // Top-right points pill (e.g. "P 80,983" or "80,983") used to confirm
+        // 獲得更多積分 ad rewards when the completion sheet does not appear (2026-12-07).
+        balancePattern = Regex("(?:^|\\bP\\s*)(\\d{1,3}(?:,\\d{3})+|\\d{2,7})\\b", RegexOption.IGNORE_CASE),
+        balanceTopRatio = 0.16,
+        balanceLeftRatio = 0.55,
         adMinWatchMillis = 5_000L,
         adTimeoutMillis = 60_000L,
         maxRewards = 60,

@@ -18,9 +18,14 @@ object RewardConfirmation {
     /** The balance the profile can read, or null when it is not on screen. */
     fun balance(snapshot: Snapshot, profile: AppProfile): Double? {
         val pattern = profile.balancePattern ?: return null
+        val maxBottom = if (snapshot.height > 0) (snapshot.height * profile.balanceTopRatio).toInt() else Int.MAX_VALUE
+        val minLeft = if (snapshot.width > 0) (snapshot.width * profile.balanceLeftRatio).toInt() else 0
         for (box in snapshot.boxes) {
+            if (profile.balanceTopRatio < 1.0 && box.bounds.bottom > maxBottom) continue
+            if (profile.balanceLeftRatio > 0.0 && box.bounds.left < minLeft) continue
             val match = pattern.find(box.text) ?: continue
             val raw = match.groupValues[1]
+                .replace(",", "")
                 .replace(" ", "")
                 .replace('·', '.')
                 .replace('．', '.')

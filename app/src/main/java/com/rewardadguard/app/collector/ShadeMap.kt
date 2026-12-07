@@ -107,9 +107,29 @@ object GreyButtons {
     /** An "OCR text" box larger than this share of the button is the button, not its glyphs. */
     private const val MAX_TEXT_AREA_SHARE = 0.6
 
+    /**
+     * Padding applied when a tight OCR label box (e.g. HAHAGO home's circular
+     * 2k/4k/10k milestones) has fewer than [MIN_SAMPLES] background pixels
+     * inside the text box itself (2026-12-07). White page background outside
+     * the circle is still skipped by [WHITE_SATURATION]/[WHITE_VALUE].
+     */
+    private const val SMALL_BOX_EXPAND_PX = 20
+
     fun verdict(snapshot: Snapshot, bounds: Box): GreyVerdict? {
         val shade = snapshot.shade ?: return null
         if (shade.width != snapshot.width || shade.height != snapshot.height) return null
+        val direct = sampleVerdict(snapshot, shade, bounds) ?: return null
+        if (direct.samples >= MIN_SAMPLES) return direct
+        val expanded = Box(
+            left = (bounds.left - SMALL_BOX_EXPAND_PX).coerceAtLeast(0),
+            top = (bounds.top - SMALL_BOX_EXPAND_PX).coerceAtLeast(0),
+            right = (bounds.right + SMALL_BOX_EXPAND_PX).coerceAtMost(snapshot.width),
+            bottom = (bounds.bottom + SMALL_BOX_EXPAND_PX).coerceAtMost(snapshot.height)
+        )
+        return sampleVerdict(snapshot, shade, expanded) ?: direct
+    }
+
+    private fun sampleVerdict(snapshot: Snapshot, shade: ShadeMap, bounds: Box): GreyVerdict? {
         // Exclude the glyphs, not a box that happens to cover the whole button
         // (OCR sometimes returns the button rectangle; excluding it would leave
         // no background to judge).
