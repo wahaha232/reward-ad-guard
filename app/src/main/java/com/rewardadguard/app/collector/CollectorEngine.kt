@@ -1674,6 +1674,7 @@ class CollectorEngine(
         var loadingSince = -1L
         var keepWatchTaps = 0
         var sawSdkPage = false
+        var leftMoreVideoDialog = false
         var molocoExtended = false
 
         while (true) {
@@ -1718,6 +1719,20 @@ class CollectorEngine(
                 )
 
                 val pkg = snapshot.foregroundPackage?.trim().orEmpty()
+                // Cashzine's "Watch another video to earn extra" = the ad is
+                // over and paid; its X is not the ad's (2026-12-07 15:57:11).
+                // A dialog still up from before the ad began is not the end.
+                if (profile.cashzineMode && pkg == profile.packageName) {
+                    if (CashzineRules.moreVideoDialog(snapshot)) {
+                        if (leftMoreVideoDialog) {
+                            recorder.event("ad_ended_more_video", fields = mapOf("elapsed" to elapsed))
+                            recorder.shot(frame.bitmap, "${label}_ad_end")
+                            return "ad_ended"
+                        }
+                    } else {
+                        leftMoreVideoDialog = true
+                    }
+                }
                 val remoteAd = pkg.isNotEmpty() && pkg != profile.packageName &&
                     isRemoteAd(pkg, snapshot.foregroundActivity)
                 if (remoteAd) {
@@ -3220,6 +3235,10 @@ class CollectorEngine(
                 czCloseAwarded("${label}_$attempt")
                 return@repeat
             }
+            if (CashzineRules.moreVideoDialog(snapshot)) {
+                czMoreVideo("${label}_more_$attempt", snapshot, depth = 1)
+                return@repeat
+            }
             if (!CashzineRules.hasBottomBar(snapshot) && czRealAd(snapshot)) {
                 recorder.event("cz_home_ad", fields = mapOf("activity" to snapshot.foregroundActivity))
                 val result = handleAd(assumeAd = true, label = "${label}_ad_$attempt")
@@ -3375,10 +3394,13 @@ class CollectorEngine(
         val balanceRose = beforeDialogBalance != null && afterDialogBalance != null &&
             afterDialogBalance > beforeDialogBalance && outcome in AD_PLAYED_OUTCOMES
         val confirmedAmount = amount ?: if (balanceRose) afterDialogBalance!! - beforeDialogBalance!! else null
+        // "Watch another video to earn extra" comes up only once the ad has
+        // paid (2026-12-07 16:02: balance already +9).
+        val moreVideo = after != null && CashzineRules.moreVideoDialog(after)
         // "ad_closed" / "ad_ended" come back only after confirmAppReward saw
         // the reward dialog (and pressed the check-in's OK itself, 13:24).
         val ok = awardedNow || balanceRose || rewardEvidence || outcome == "confirmed" || outcome == "awarded_at_once" ||
-            outcome == "ad_closed" || outcome == "ad_ended"
+            outcome == "ad_closed" || outcome == "ad_ended" || (moreVideo && outcome in AD_PLAYED_OUTCOMES)
         if (outcome in AD_PLAYED_OUTCOMES) ads++
         if (ok) {
             rewards++
@@ -3411,8 +3433,36 @@ class CollectorEngine(
             // One more ad from this dialog ("Win 51 coins" after +60); never a
             // chain of them.
             if (depth == 0) czAfterAward(label) else czCloseAwarded(label)
+        } else if (moreVideo) {
+            czMoreVideo(label, after!!, depth + 1)
         }
         return ok
+    }
+
+    /**
+     * "Watch another video to earn extra N coins": press "Claim rewards" for
+     * one more ad (user, 2026-12-07), at most [CZ_MORE_VIDEO_MAX_DEPTH] deep
+     * in one chain; past that, or with no videos left, "Insist on exiting".
+     * Never leaves the dialog up (it sat over the shorts player 4 minutes).
+     */
+    private suspend fun czMoreVideo(label: String, dialog: Snapshot, depth: Int) {
+        val claim = CashzineRules.moreVideoClaim(dialog)
+        if (claim != null && depth <= CZ_MORE_VIDEO_MAX_DEPTH && !czVideosOut()) {
+            recorder.event("cz_more_video", fields = mapOf("label" to label, "depth" to depth))
+            publish("CASHZINE：再看一支廣告（Claim rewards）")
+            czPause(800L, 1_500L)
+            if (czTap(claim, "cz_more_video_claim")) {
+                czAdReward("${label}_more", dialog, depth = depth)
+            }
+        }
+        // Whatever happened, leave no dialog behind.
+        repeat(2) { attempt ->
+            val s = czScreen("${label}_more_end_$attempt") ?: return
+            if (!CashzineRules.moreVideoDialog(s)) return
+            val exit = CashzineRules.moreVideoExit(s)
+            if (exit != null) czTap(exit, "cz_more_video_exit") else actor.back()
+            delay(1_500L)
+        }
     }
 
     /**
@@ -3932,6 +3982,10 @@ class CollectorEngine(
             // Watch this one for a while, as a person would.
             czPause(SHORTS_WATCH_MIN_MILLIS, SHORTS_WATCH_MAX_MILLIS)
             val s = czScreen("cz_shorts_$videos") ?: return
+            if (CashzineRules.moreVideoDialog(s)) {
+                czMoreVideo("cz_shorts_more_$videos", s, depth = 1)
+                continue
+            }
             if (CashzineRules.awarded(s)) {
                 czCountAward(s, "cz_shorts", "Shorts")
                 CashzineRules.awardedAmount(s)?.let { czAddShorts(it) }
@@ -4105,6 +4159,10 @@ class CollectorEngine(
     ) {
         for (i in 0 until READING_TIERS_PER_OPEN) {
             val panel = czScreen("cz_panel_$i") ?: return
+            if (CashzineRules.moreVideoDialog(panel)) {
+                czMoreVideo("cz_panel_more_$i", panel, depth = 1)
+                continue
+            }
             if (CashzineRules.awarded(panel)) {
                 czCountAward(panel, kind, label)
                 if (trackReading) CashzineRules.awardedAmount(panel)?.let { czAddReading(it) }
@@ -4351,6 +4409,8 @@ class CollectorEngine(
         private const val MAX_CLEAN_RESTARTS = 5
         private const val AD_START_WAIT_MILLIS = 20_000L
         /** Cashzine: outcomes of [awaitAdStart] in which an ad really played. */
+        /** "Claim rewards" on "Watch another video" at most this deep in one chain. */
+        private const val CZ_MORE_VIDEO_MAX_DEPTH = 3
         private val AD_PLAYED_OUTCOMES = setOf("ad_closed", "ad_ended", "ad_stuck", "ad_timeout", "ad_unconfirmed")
         private const val LUCKY_MAX_DRAWS = 12
         /** Cashzine's "Video is not available" twice: no more ad items this run. */

@@ -149,7 +149,7 @@ object CashzineRules {
 
     /** The coin balance shown on the Watch videos +60 dialog, e.g. "My balance:10790Coins". */
     fun watchDialogBalance(snapshot: Snapshot): Int? {
-        if (!isWatchVideosDialog(snapshot)) return null
+        if (!isWatchVideosDialog(snapshot) && !moreVideoDialog(snapshot)) return null
         for (box in snapshot.boxes) {
             WATCH_DIALOG_BALANCE.find(box.text)?.let { m ->
                 return m.groupValues[1].replace(",", "").toIntOrNull()
@@ -299,6 +299,34 @@ object CashzineRules {
                 "windoublerewards" in v || "doublerewards" in v
         }?.takeIf { it.bounds.centerY in (snapshot.height * 0.2).toInt()..(snapshot.height * 0.85).toInt() }
             ?.target("extra_ad")
+    }
+
+    /**
+     * "Watch another video to earn extra N coins / [AD] Claim rewards /
+     * Insist on exiting / My balance: N Coins" — shown on the shorts player
+     * after a tier's extra ad has paid (balance 12,492 -> 12,561, 2026-12-07
+     * 16:02). Not an "Awarded" dialog, so it was left up for 4 minutes, and
+     * once its X was taken for an ad's close button (15:57:11).
+     */
+    fun moreVideoDialog(snapshot: Snapshot): Boolean {
+        val text = snapshot.looseText
+        if ("watchanothervideo" in text) return true
+        return "insistonexiting" in text && "claimrewards" in text
+    }
+
+    /** The dialog's "AD Claim rewards" button (user, 2026-12-07: press it). */
+    fun moreVideoClaim(snapshot: Snapshot): Target? {
+        if (!moreVideoDialog(snapshot)) return null
+        return snapshot.boxes.firstOrNull {
+            loose(it.text).endsWith("claimrewards") &&
+                it.bounds.centerY in (snapshot.height * 0.2).toInt()..(snapshot.height * 0.85).toInt()
+        }?.target("more_video_claim")
+    }
+
+    /** The dialog's "Insist on exiting". */
+    fun moreVideoExit(snapshot: Snapshot): Target? {
+        if (!moreVideoDialog(snapshot)) return null
+        return box(snapshot) { it == "insistonexiting" }?.target("more_video_exit")
     }
 
     /** "+600" cards on Offer whose saved coins are claimed by watching videos. */
