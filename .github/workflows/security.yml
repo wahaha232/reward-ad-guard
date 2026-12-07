@@ -72,7 +72,10 @@ jobs:
       - name: Semgrep（原始碼漏洞）
         run: |
           set +e
+          # 排除的規則（不是資安問題）：python36 相容性檢查會把一般 Popen 用法標成 ERROR
           semgrep scan --config p/default --metrics=off --disable-version-check \
+            --exclude-rule python.lang.compatibility.python36.python36-compatibility-Popen1 \
+            --exclude-rule python.lang.compatibility.python36.python36-compatibility-Popen2 \
             --json --output sec-reports/semgrep.json .
           echo $? > sec-reports/semgrep.exit
 

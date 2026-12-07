@@ -42,8 +42,9 @@ def is_han(ch: str) -> bool:
 def pull(serial: str, dest: Path) -> Path:
     cmd = ["adb", "-s", serial, "exec-out", "run-as", PACKAGE, "tar", "-cf", "-", "files/ocr_calibration"]
     data = subprocess.run(cmd, capture_output=True, check=True).stdout
-    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-        tar.extractall(dest)
+    # filter="data"：拒絕絕對路徑、../ 與連結，避免從手機拉回的 tar 寫到 dest 以外
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:  # nosemgrep: trailofbits.python.tarfile-extractall-traversal.tarfile-extractall-traversal -- 已用 filter="data"
+        tar.extractall(dest, filter="data")
     return dest / "files" / "ocr_calibration"
 
 
