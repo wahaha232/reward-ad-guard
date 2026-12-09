@@ -225,6 +225,24 @@ class Fixes20261209Test {
     }
 
     @Test
+    fun `the Invite page counts while the panel hides its Invitation tab`() {
+        val home = "com.novelah.page.home.HomeActivity"
+        // 12:10 screenshot: panel over the top left, only "Offer" readable.
+        val covered = snap(
+            CashzineRules.PACKAGE, home,
+            b("Offer", 700, 160, 820, 230), b("+60", 1080, 160, 1170, 230),
+            b("Each of your new friend invitation", 100, 330, 1120, 400),
+            b("Click to Invite", 440, 720, 780, 790),
+            b("My Invitation Code: 68521362", 190, 860, 820, 920),
+            b("Home", 70, 2500, 175, 2560), b("Invite", 555, 2500, 665, 2560)
+        )
+        assertTrue(CashzineRules.onInvitePage(covered))
+        // Home alone, without Offer at the top, is not the Invite page.
+        val homePage = snap(CashzineRules.PACKAGE, home, b("Home", 70, 2500, 175, 2560), b("Click to Invite", 440, 1720, 780, 1790))
+        assertFalse(CashzineRules.onInvitePage(homePage))
+    }
+
+    @Test
     fun `doubling chances are read off the wheel`() {
         assertEquals(0, CashzineRules.doublingChances(wheel("0")))
         assertEquals(2, CashzineRules.doublingChances(wheel("2")))

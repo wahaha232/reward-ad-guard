@@ -142,9 +142,22 @@ object CashzineRules {
     fun topTab(snapshot: Snapshot, name: String): Target? =
         exact(snapshot, name) { it.bottom <= snapshot.height * 0.10 }?.target("top_tab")
 
-    fun onInvitePage(snapshot: Snapshot): Boolean =
-        (topTab(snapshot, "Invitation") != null && topTab(snapshot, "Offer") != null) ||
-            isWatchVideosDialog(snapshot)
+    fun onInvitePage(snapshot: Snapshot): Boolean {
+        if (isWatchVideosDialog(snapshot)) return true
+        if (topTab(snapshot, "Offer") == null) return false
+        if (topTab(snapshot, "Invitation") != null) return true
+        // 2026-12-09 12:10: the guard's own floating panel (top left since
+        // 1.2.71) covered "Invitation" in the screenshot, so check-in, +60 and
+        // Lucky Draw all ended cz_invite_not_open. Offer plus a line only the
+        // Invite / Offer pages show is enough.
+        val text = snapshot.looseText
+        return INVITE_PAGE_MARKERS.any { loose(it) in text }
+    }
+
+    private val INVITE_PAGE_MARKERS = listOf(
+        "My Invitation Code", "Click to Invite", "Invitation Quality", "How to invite and earn",
+        "Today's benefits", "Checked in for", "Earned by Reading", "Spin to win"
+    )
 
     /**
      * The "+60" sheet ("Watch videos to get rewards / Watch videos + 60 coins /
