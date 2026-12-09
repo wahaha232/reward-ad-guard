@@ -3130,7 +3130,7 @@ class CollectorEngine(
         val only = CashzineRunOptions.steps
         if (only != null) recorder.event("cz_steps_only", fields = mapOf("steps" to only.joinToString(",")))
         for ((name, step) in steps) {
-            if (only != null && name !in only && name.removeSuffix("_again") !in only) continue
+            if (!CashzineRules.shouldRunStep(name, only)) continue
             if (!awaitRunning() || adTrapped) break
             if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) {
                 recorder.event("cz_limit", fields = mapOf("rewards" to rewards))
@@ -3172,7 +3172,7 @@ class CollectorEngine(
         try {
             for ((name, step) in steps) {
                 if (name.endsWith("_again")) continue
-                if (only != null && name !in only) continue
+                if (!CashzineRules.shouldRunStep(name, only)) continue
                 if (!awaitRunning() || adTrapped) break
                 if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
                 if (activeNow() - started >= CZ_RECHECK_MAX_MILLIS) {
@@ -4259,6 +4259,7 @@ class CollectorEngine(
         for (page in 0..6) {
             val s = czScreen("cz_extra_$page") ?: return
             for (card in CashzineRules.extraCards(s)) {
+                if (card.kind !in CashzineRules.EXTRA_CARD_KINDS) continue
                 if (!seen.add(card.kind)) continue
                 recorder.event(
                     "cz_extra_card",
@@ -4277,11 +4278,11 @@ class CollectorEngine(
                 }
                 publish("CASHZINE：看影片領 ${card.kind} 額外 ${card.saved}")
                 if (czTap(button, "cz_extra_claim")) czAdReward("cz_extra_${card.kind}", s, depth = 1)
-                if (seen.containsAll(listOf("reading", "shorts"))) return czExtraRewardsDone(seen)
+                if (seen.containsAll(CashzineRules.EXTRA_CARD_KINDS)) return czExtraRewardsDone(seen)
                 if (czOpenOffer("cz_extra_back_${card.kind}") == null) return czExtraRewardsDone(seen)
                 break
             }
-            if (seen.containsAll(listOf("reading", "shorts"))) break
+            if (seen.containsAll(CashzineRules.EXTRA_CARD_KINDS)) break
             val (w, h) = foregroundSize()
             val x = (w * kotlin.random.Random.nextDouble(0.55, 0.75)).toInt()
             actor.swipe(x, (h * 0.70).toInt(), x, (h * 0.40).toInt(), 450L)

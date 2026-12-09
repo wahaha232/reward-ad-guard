@@ -270,6 +270,17 @@ class CashzineRulesTest {
     }
 
     @Test
+    fun shortsSkippedInNormalRuns() {
+        assertFalse("shorts" in CashzineRules.STEPS)
+        assertFalse(CashzineRules.shouldRunStep("shorts", null))
+        assertTrue(CashzineRules.shouldRunStep("checkin", null))
+        assertTrue(CashzineRules.shouldRunStep("reading", null))
+        assertTrue(CashzineRules.shouldRunStep("extra", null))
+        assertTrue(CashzineRules.shouldRunStep("shorts", setOf("shorts")))
+        assertEquals(setOf("reading"), CashzineRules.EXTRA_CARD_KINDS)
+    }
+
+    @Test
     fun shotPolicyZeroGapSavesEveryCashzineShotWhileDefaultThrottles() {
         val czPolicy = ShotPolicy(gapMillis = 0L)
         assertTrue(czPolicy.shouldSave("cz_checkin_claimed", 1_000L))

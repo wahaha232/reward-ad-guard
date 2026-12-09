@@ -80,8 +80,21 @@ object CashzineRules {
     /**
      * Steps of one Cashzine run, in order. A test can run only some of them
      * ([CashzineRunOptions]); the user's runs always do all of them.
+     * Shorts collection is skipped in normal runs (user, 2026-12-10).
      */
-    val STEPS = listOf("checkin", "watch60", "lucky", "coins", "watch60_again", "reading", "shorts", "extra", "recheck")
+    val STEPS = listOf("checkin", "watch60", "lucky", "coins", "watch60_again", "reading", "extra", "recheck")
+
+    /** Steps skipped in normal Cashzine runs unless explicitly requested via [CashzineRunOptions.steps]. */
+    val SKIPPED_STEPS = setOf("shorts")
+
+    /** Extra-reward cards to collect on the Offer page (shorts excluded). */
+    val EXTRA_CARD_KINDS = setOf("reading")
+
+    /** Whether a Cashzine step should run given optional [only] filter from [CashzineRunOptions]. */
+    fun shouldRunStep(name: String, only: Set<String>?): Boolean {
+        if (only != null) return name in only || name.removeSuffix("_again") in only
+        return name !in SKIPPED_STEPS
+    }
 
     /**
      * Reading pays at most 1000 coins a day (user, 2026-11-24/25); the panel's
