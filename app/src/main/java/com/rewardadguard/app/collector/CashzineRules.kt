@@ -65,6 +65,19 @@ object CashzineRules {
         packageName == PACKAGE && activity?.startsWith("com.novelah.") == true
 
     /**
+     * [isOwnPage], or Cashzine's own page recognised by what it shows. After
+     * an ad closes no new window event may come, so the activity can still
+     * read "com.google.android.gms.ads.AdActivity" over the Lucky Draw wheel.
+     * 2026-12-09 08:22: the wheel's banner download icon (1019,359) was taken
+     * for ">>" eleven times and two ads ran into the 3-minute cap.
+     */
+    fun isOwnScreen(snapshot: Snapshot): Boolean {
+        if (snapshot.foregroundPackage != PACKAGE) return false
+        if (isOwnPage(snapshot.foregroundPackage, snapshot.foregroundActivity)) return true
+        return onWheel(snapshot) || hasBottomBar(snapshot) || onInvitePage(snapshot) || earnPanel(snapshot)
+    }
+
+    /**
      * Steps of one Cashzine run, in order. A test can run only some of them
      * ([CashzineRunOptions]); the user's runs always do all of them.
      */
@@ -440,6 +453,31 @@ object CashzineRules {
             }
             .minByOrNull { it.bounds.left }
             ?.text?.trim()?.toIntOrNull()
+    }
+
+    private val DOUBLING = Regex("Doubling\\s*[:：]?\\s*(\\d{1,2})(?!\\d)", RegexOption.IGNORE_CASE)
+
+    /**
+     * "Remaining Chances for Doubling: N" on the wheel page, or null when not
+     * read. 2026-12-09 08:17 it was already 0 after the first double, yet six
+     * more "Win double rewards" ads were watched for nothing (about 12 min).
+     */
+    fun doublingChances(snapshot: Snapshot): Int? {
+        for (box in snapshot.boxes) {
+            val raw = box.text.replace('\n', ' ')
+            if (!raw.contains("doubling", ignoreCase = true)) continue
+            DOUBLING.find(raw)?.let { return it.groupValues[1].toIntOrNull() }
+            // Label and number in two nodes: the digits right of the label.
+            return snapshot.boxes
+                .filter {
+                    it !== box && it.text.trim().all(Char::isDigit) && it.text.isNotBlank() &&
+                        kotlin.math.abs(it.bounds.centerY - box.bounds.centerY) < box.bounds.height &&
+                        it.bounds.left >= box.bounds.left
+                }
+                .minByOrNull { it.bounds.left }
+                ?.text?.trim()?.toIntOrNull()
+        }
+        return null
     }
 
     /** The wheel's centre "GO" (exact match, then common OCR slips in the wheel area). */

@@ -214,8 +214,11 @@ object CollectorProfiles {
         tabPaths = mapOf("步行" to listOf("首頁", "步行"), "睡眠" to listOf("首頁", "睡眠")),
         tabScrolls = mapOf(
             "首頁" to TabScroll(pages = 6, horizontal = true, atY = 0.75),
-            // The coins sit in a sideways strip at about 36% of the height.
-            "步行" to TabScroll(pages = 6, horizontal = true, atY = 0.36),
+            // The coins sit in a sideways strip at about 36% of the height,
+            // one per 500 steps (領取步數點數): 20,000 steps are 40 coins, about
+            // 2 per screen. Scrolling stops early once a swipe changes nothing
+            // (2026-12-09: only the first screen was ever collected).
+            "步行" to TabScroll(pages = 30, horizontal = true, atY = 0.36),
             "睡眠" to TabScroll(pages = 3, horizontal = true, atY = 0.77)
         ),
         altChromeTerms = listOf(

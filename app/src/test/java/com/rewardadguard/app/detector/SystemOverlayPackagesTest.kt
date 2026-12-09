@@ -21,6 +21,12 @@ class SystemOverlayPackagesTest {
     }
 
     @Test
+    fun `the HyperOS sound floating window is an overlay`() {
+        // 2026-12-09: its window events made every HAHAGO tab switch recover.
+        assertTrue(SystemOverlayPackages.isOverlay("com.miui.misound"))
+    }
+
+    @Test
     fun `system ui stays an overlay`() {
         assertTrue(SystemOverlayPackages.isOverlay("com.android.systemui"))
     }

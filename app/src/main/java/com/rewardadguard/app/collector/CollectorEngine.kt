@@ -228,6 +228,7 @@ class CollectorEngine(
                     val scroll = profile.tabScrolls[tab]
                     if (scroll != null && !scroll.horizontal) scrollToTop()
                     var scrolled = 0
+                    var lastScrollText: String? = null
                     var lostSubPage = 0
                     val attempts = HashMap<String, Int>()
                     val infoHits = HashMap<String, Int>()
@@ -295,9 +296,14 @@ class CollectorEngine(
                             candidate = pickReward(snapshot, attempts, tab)
                         }
                         if (adTrapped) break
-                        if (candidate == null && scroll != null && scrolled < scroll.pages) {
+                        if (candidate == null && scroll != null && scrolled < scroll.pages &&
+                            !(scrolled > 0 && snapshot.looseText == lastScrollText)
+                        ) {
                             // More of the page below (or beside) this screen:
                             // AHEALTH's 更多健康習慣 and its 步行 coin strip.
+                            // A swipe that changed nothing means the end of the
+                            // page, so a long strip can have a high page cap.
+                            lastScrollText = snapshot.looseText
                             scrolled++
                             recorder.event("scroll_more", fields = mapOf("tab" to tab, "page" to scrolled))
                             if (scrollPage(scroll, snapshot)) {
@@ -1035,6 +1041,24 @@ class CollectorEngine(
                 }
             }
 
+            CollectorRules.successText(snapshot, before)?.let { success ->
+                recorder.event("claim_success_text", fields = mapOf("text" to candidate.text, "message" to success))
+                recorder.shot(frame.bitmap, "${label}_success")
+                val close = CollectorRules.findDialogConfirm(snapshot, profile)
+                    ?: snapshot.find(CollectorRules.REFUSAL_CLOSE_TERMS)?.let { Target(it.text, it.bounds, it.score, it.source.name.lowercase()) }
+                if (close != null) {
+                    actor.tap(close.centerX, close.centerY)
+                    delay(1_000L)
+                }
+                return "confirmed"
+            }
+
+            if (CollectorRules.isClaimQuestion(snapshot)) {
+                // Only the question opened; its own button (picked next) claims.
+                recorder.event("claim_question", fields = mapOf("text" to candidate.text))
+                return "claim_question"
+            }
+
             if (CollectorRules.isDialog(snapshot, profile)) {
                 val confirm = CollectorRules.findDialogConfirm(snapshot, profile)
                 if (confirm != null) {
@@ -1072,7 +1096,7 @@ class CollectorEngine(
             // a moment after the claim, so "changed" alone lost two rewards.
             // Release the frame first: the wait takes more screenshots.
             frame.close()
-            return if (awaitLateConfirm(label)) "confirmed" else "changed"
+            return if (awaitLateConfirm(label, before)) "confirmed" else "changed"
         } finally {
             frame.close()
         }
@@ -1083,7 +1107,7 @@ class CollectorEngine(
      * "changed" (HAHAGO 每月任務), pressing it when it shows. Only a reward
      * dialog counts; an ordinary popup is left to [dismissPopups].
      */
-    private suspend fun awaitLateConfirm(label: String): Boolean {
+    private suspend fun awaitLateConfirm(label: String, before: Snapshot? = null): Boolean {
         val watch = CollectorRules.LateConfirmWatch(profile)
         val started = activeNow()
         var index = 0
@@ -1091,6 +1115,17 @@ class CollectorEngine(
             delay(LATE_CONFIRM_POLL_MILLIS)
             val snapshot = readPlain("${label}_late_confirm_${index++}")
             if (isWrongPackage(snapshot) || CollectorRules.isUserShade(snapshot.foregroundPackage)) continue
+            CollectorRules.successText(snapshot, before)?.let { success ->
+                recorder.event("claim_success_text", fields = mapOf("text" to label, "message" to success, "late" to true))
+                saveCurrentScreen("${label}_success_late")
+                val close = CollectorRules.findDialogConfirm(snapshot, profile)
+                    ?: snapshot.find(CollectorRules.REFUSAL_CLOSE_TERMS)?.let { Target(it.text, it.bounds, it.score, it.source.name.lowercase()) }
+                if (close != null) {
+                    actor.tap(close.centerX, close.centerY)
+                    delay(1_000L)
+                }
+                return true
+            }
             CollectorRules.refusalText(snapshot)?.let { refusal ->
                 recorder.event("claim_refused", fields = mapOf("text" to label, "message" to refusal, "late" to true))
                 saveCurrentScreen("${label}_refused")
@@ -1865,7 +1900,7 @@ class CollectorEngine(
                 // after an ad SDK page = the ad is over, even with no tab bar
                 // (2026-12-03: the reader after a tier's extra ad waited 4 minutes).
                 if (profile.cashzineMode && pkg == profile.packageName) {
-                    val ownPage = CashzineRules.isOwnPage(pkg, snapshot.foregroundActivity)
+                    val ownPage = CashzineRules.isOwnScreen(snapshot)
                     if (!ownPage) sawSdkPage = true
                     if (ownPage && sawSdkPage && !adNow && elapsed >= AD_END_GRACE_MILLIS) {
                         recorder.event(
@@ -2020,8 +2055,7 @@ class CollectorEngine(
 
                 // On Cashzine's own pages the banner's download icon is not a
                 // ">>" (2026-11-24: Teams and Google Play were opened from it).
-                val cashzinePage = profile.cashzineMode &&
-                    CashzineRules.isOwnPage(snapshot.foregroundPackage, snapshot.foregroundActivity)
+                val cashzinePage = profile.cashzineMode && CashzineRules.isOwnScreen(snapshot)
                 if (!cashzinePage && adSeen && nextClicks < profile.maxNextAds && elapsed >= profile.adMinWatchMillis) {
                     val next = CollectorRules.findNextTargets(snapshot, profile, frame.corners)
                     if (next.isNotEmpty()) {
@@ -2872,14 +2906,30 @@ class CollectorEngine(
     private suspend fun scrollPage(spec: TabScroll, snapshot: Snapshot): Boolean {
         val w = snapshot.width
         val h = snapshot.height
-        return if (spec.horizontal) {
-            val y = (h * spec.atY).toInt()
-            actor.swipe((w * 0.85).toInt(), y, (w * 0.15).toInt(), y)
+        val panel = FloatingControls.bounds
+        // Plan around the floating panel: a path touching it is refused by
+        // the Actor and the rest of the page was silently skipped (AHEALTH
+        // 步行 coin strip, 2026-12-09).
+        val path = if (spec.horizontal) {
+            ScrollPlanner.horizontal(w, h, spec.atY, panel)
         } else {
-            // Right of centre: the floating panel sits on the left edge.
-            val x = (w * 0.7).toInt()
-            actor.swipe(x, (h * 0.72).toInt(), x, (h * 0.32).toInt())
+            ScrollPlanner.vertical(w, h, panel)
         }
+        if (path == null) {
+            recorder.event(
+                "scroll_blocked",
+                fields = mapOf("horizontal" to spec.horizontal, "panel" to panel?.toString())
+            )
+            return false
+        }
+        val ok = actor.swipe(path.x1, path.y1, path.x2, path.y2)
+        if (!ok) {
+            recorder.event(
+                "scroll_blocked",
+                fields = mapOf("horizontal" to spec.horizontal, "x1" to path.x1, "y1" to path.y1, "x2" to path.x2, "y2" to path.y2)
+            )
+        }
+        return ok
     }
 
     /** Back to the top of a scrolling page before collecting it. */
@@ -3210,9 +3260,10 @@ class CollectorEngine(
      * "Watch videos + 26 coins", "Win double rewards"; user, 2026-11-24),
      * else close it.
      */
-    private suspend fun czAfterAward(label: String) {
+    private suspend fun czAfterAward(label: String, allowExtra: Boolean = true) {
         val dialog = czScreen("${label}_award") ?: return
-        val offer = CashzineRules.extraAdOffer(dialog)?.takeIf { !czVideosOut() }
+        if (!allowExtra) recorder.event("cz_extra_skipped", fields = mapOf("label" to label, "reason" to "no_doubling_left"))
+        val offer = CashzineRules.extraAdOffer(dialog)?.takeIf { allowExtra && !czVideosOut() }
         if (offer == null || !CashzineRules.awarded(dialog)) {
             czCloseAwarded(label)
             return
@@ -3588,12 +3639,18 @@ class CollectorEngine(
         // "Try Again" on an empty result already started the next draw.
         var spunByTryAgain = false
         var chancesLeft: Int? = null
+        // "Remaining Chances for Doubling" (null: not read, so allowed).
+        var doublingLeft: Int? = null
         while (awaitRunning() && draws < LUCKY_MAX_DRAWS) {
             if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
             if (!spunByTryAgain) {
                 val chances = CashzineRules.remainingChances(snapshot)
                 if (chances != null) chancesLeft = chances
-                recorder.event("cz_lucky_chances", fields = mapOf("chances" to chances, "draws" to draws))
+                CashzineRules.doublingChances(snapshot)?.let { doublingLeft = it }
+                recorder.event(
+                    "cz_lucky_chances",
+                    fields = mapOf("chances" to chances, "draws" to draws, "doubling" to doublingLeft)
+                )
                 if (chances == 0) break
                 var go = CashzineRules.goButton(snapshot)
                 if (go == null) {
@@ -3671,7 +3728,9 @@ class CollectorEngine(
             if (result.won && close == null) {
                 // The Awarded dialog: Back closes it and stays on the wheel
                 // (13:49:47); its "Win double rewards" ad is not taken.
-                czAfterAward("cz_lucky_award_$draws")
+                // No doubling left on the wheel: the double ad pays nothing.
+                czAfterAward("cz_lucky_award_$draws", allowExtra = doublingLeft != 0)
+                if (doublingLeft != null && doublingLeft!! > 0) doublingLeft = doublingLeft!! - 1
             } else if (close != null && TextMatch.normalizeLoose(close.text) == "tryagain") {
                 // Nothing won: Back here leaves the whole wheel page (2026-11-24
                 // 16:47, 1 of 9 draws used). "Try Again" is the next draw while

@@ -82,7 +82,8 @@ object CollectorRules {
         "com.android.systemui", "android", "com.android.intentresolver",
         "com.google.android.permissioncontroller", "com.android.permissioncontroller",
         "com.android.settings", "com.google.android.packageinstaller", "com.android.packageinstaller",
-        "com.miui.securitycenter", "com.google.android.inputmethod.latin"
+        "com.miui.securitycenter", "com.google.android.inputmethod.latin",
+        "com.miui.misound", "miui.systemui.plugin"
     ) + LAUNCHERS
 
     private val ATTEMPT_GRID = 60
@@ -448,6 +449,36 @@ object CollectorRules {
         "already claimed", "come back tomorrow"
     )
     val REFUSAL_CLOSE_TERMS = listOf("確認", "確定", "知道了", "關閉", "好的", "OK")
+
+    /**
+     * The app saying the tap worked ("簽到成功"), when [before] did not say it.
+     * HAHAGO 每月任務 2026-12-09 08:02: the "簽到成功 / 確認" sheet faded in
+     * half-transparent and away again; it was not taken for a dialog, the
+     * tap ended "changed" and the 5 diamonds earned were never counted.
+     */
+    fun successText(snapshot: Snapshot, before: Snapshot?): String? {
+        val text = snapshot.looseText
+        val earlier = before?.looseText.orEmpty()
+        return SUCCESS_TERMS.firstOrNull {
+            val term = TextMatch.normalizeLoose(it)
+            term in text && term !in earlier
+        }
+    }
+
+    val SUCCESS_TERMS = listOf("簽到成功", "签到成功", "領取成功", "领取成功", "上傳成功", "上传成功", "補簽成功")
+
+    /**
+     * A question asking to confirm the claim before it happens ("您今日累計
+     * 步數為 18,367 步 / 是否確認上傳？" with 稍候再試 / 上傳步數). Opening it
+     * earned nothing; the claim is the dialog's own button, tapped next.
+     * HAHAGO 2026-12-09 08:01 counted the opening tap as a claim as well.
+     */
+    fun isClaimQuestion(snapshot: Snapshot): Boolean {
+        val text = snapshot.looseText
+        return CLAIM_QUESTION_TERMS.any { TextMatch.normalizeLoose(it) in text }
+    }
+
+    val CLAIM_QUESTION_TERMS = listOf("是否確認上傳", "是否确认上传", "是否確認領取", "是否確認簽到")
 
     /**
      * InMobi's end card whose only control is "» Skip to Google Play".

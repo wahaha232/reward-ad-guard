@@ -21,7 +21,12 @@ object SystemOverlayPackages {
     private val OVERLAYS = setOf(
         "com.android.systemui",
         "miui.systemui.plugin",
-        "com.android.intentresolver"
+        "com.android.intentresolver",
+        // 2026-12-09: HyperOS 音效 (per-app volume / hearing protection)
+        // pops a floating window over the app in front. Taken for the
+        // foreground, every HAHAGO tab switch looked like the user leaving
+        // and cost a 10-second recover (15 times in one run).
+        "com.miui.misound"
     )
 
     /**

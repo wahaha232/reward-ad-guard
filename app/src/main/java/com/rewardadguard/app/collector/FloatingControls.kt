@@ -25,8 +25,9 @@ import kotlin.math.abs
  * the user, 2026-11-13), so the run can be controlled from inside the reward
  * app without pulling the notification shade down.
  *
- * It is a TYPE_ACCESSIBILITY_OVERLAY (no extra permission). It starts on the
- * left edge, a little above mid-height, and the user can drag it anywhere
+ * It is a TYPE_ACCESSIBILITY_OVERLAY (no extra permission). It is one flat row
+ * that starts at the top centre (2026-12-09; before, an upright panel on the
+ * left edge, a little above mid-height), and the user can drag it anywhere
  * (2026-11-15): a press that moves past the touch slop drags the whole panel,
  * a press that does not is a button tap. The last position is remembered for
  * the next run. Its screen box is published in [bounds] wherever it is, so the
@@ -78,31 +79,37 @@ class FloatingControls(private val service: AccessibilityService) {
             android.util.Log.w(TAG, "no WindowManager for the floating panel")
             return
         }
+        // One row (2026-12-09): the old upright panel on the left edge sat
+        // across the content, and a sideways swipe could not get past it
+        // (AHEALTH 步行 coin strip). Flat and parked at the top centre, over
+        // the status bar, it stays clear of tab bars, page content and the
+        // corner close buttons of ads.
         val layout = DragPanel(service).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = dp(16f)
+                cornerRadius = dp(14f)
                 setColor(0xE6202124.toInt())
                 setStroke(dp(1f).toInt(), 0x33FFFFFF)
             }
-            val pad = dp(6f).toInt()
-            setPadding(pad, dp(4f).toInt(), pad, pad)
+            val pad = dp(4f).toInt()
+            setPadding(pad, pad, pad, pad)
         }
 
         // Grip: shows the panel can be dragged (any part of it can).
         val grip = TextView(service).apply {
-            text = "• • •"
+            text = "⋮"
             setTextColor(0x99FFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
+            setPadding(dp(2f).toInt(), 0, dp(4f).toInt(), 0)
         }
-        layout.addView(grip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        layout.addView(grip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
 
         val statusRow = LinearLayout(service).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(2f).toInt(), 0, dp(5f).toInt())
+            setPadding(0, 0, dp(6f).toInt(), 0)
         }
         val dot = View(service).apply {
             background = GradientDrawable().apply {
@@ -123,11 +130,11 @@ class FloatingControls(private val service: AccessibilityService) {
             if (CollectorController.state.value.paused) CollectorController.resume() else CollectorController.pause()
         }
         val stop = button("■ 停止", RED_DARK) { CollectorController.stop() }
-        fun buttonParams(top: Int) =
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = top }
+        fun buttonParams(start: Int) =
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginStart = start }
         layout.addView(pause, buttonParams(0))
-        layout.addView(stop, buttonParams(dp(6f).toInt()))
+        layout.addView(stop, buttonParams(dp(5f).toInt()))
 
         val (screenW, screenH) = screenSize(manager)
         val lp = WindowManager.LayoutParams(
@@ -140,11 +147,13 @@ class FloatingControls(private val service: AccessibilityService) {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            // The spot of the last drag, else the left edge a little above
-            // mid-height (where the old fixed panel sat).
-            x = prefs.getInt(KEY_X, 0)
-            y = prefs.getInt(KEY_Y, (screenH * 0.42).toInt())
+            // The spot of the last drag of this (flat) panel, else the top
+            // centre. Spots saved for the old upright panel are not reused.
+            x = prefs.getInt(KEY_X, -1)
+            y = prefs.getInt(KEY_Y, 0)
         }
+        var centred = lp.x >= 0
+        if (!centred) lp.x = 0
         layout.onDrag = { dx, dy ->
             lp.x = (lp.x + dx).coerceIn(0, (screenW - layout.width).coerceAtLeast(0))
             lp.y = (lp.y + dy).coerceIn(0, (screenH - layout.height).coerceAtLeast(0))
@@ -169,7 +178,12 @@ class FloatingControls(private val service: AccessibilityService) {
             // half off screen: pull it back in.
             val maxX = (screenW - view.width).coerceAtLeast(0)
             val maxY = (screenH - view.height).coerceAtLeast(0)
-            if (lp.x > maxX || lp.y > maxY) {
+            if (!centred && view.width > 0) {
+                // No saved spot: the width is known only now.
+                centred = true
+                lp.x = maxX / 2
+                runCatching { manager.updateViewLayout(view, lp) }
+            } else if (lp.x > maxX || lp.y > maxY) {
                 lp.x = lp.x.coerceAtMost(maxX)
                 lp.y = lp.y.coerceAtMost(maxY)
                 runCatching { manager.updateViewLayout(view, lp) }
@@ -198,13 +212,13 @@ class FloatingControls(private val service: AccessibilityService) {
     private fun button(label: String, color: Int, onTap: () -> Unit): TextView = TextView(service).apply {
         text = label
         setTextColor(0xFFFFFFFF.toInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        val h = dp(10f).toInt()
-        val v = dp(9f).toInt()
+        val h = dp(9f).toInt()
+        val v = dp(6f).toInt()
         setPadding(h, v, h, v)
-        minWidth = dp(72f).toInt()
+        minWidth = dp(60f).toInt()
         background = pill(color)
         isClickable = true
         setOnClickListener {
@@ -295,8 +309,9 @@ class FloatingControls(private val service: AccessibilityService) {
     companion object {
         private const val TAG = "FloatingControls"
         private const val PREFS = "floating_controls"
-        private const val KEY_X = "x"
-        private const val KEY_Y = "y"
+        // "x"/"y" held the old upright panel's spot; the flat one starts fresh.
+        private const val KEY_X = "flat_x"
+        private const val KEY_Y = "flat_y"
 
         private const val GREEN = 0xFF34A853.toInt()
         private const val AMBER = 0xFFFBBC04.toInt()
