@@ -907,12 +907,17 @@ class CollectorEngine(
 
     // -------------------------------------------------------------- post tap
 
+    /** The last tap only opened a claim question; this tap answers it. */
+    private var answeringQuestion = false
+
     private suspend fun afterReward(
         before: Snapshot,
         candidate: Target,
         expectAd: Boolean,
         label: String
     ): String {
+        val answered = answeringQuestion
+        answeringQuestion = false
         delay(profile.settleWaitMillis)
         val fg = foreground()
         val frame = reader.analyze(fg.packageName, fg.activity) { installRegion(it) }
@@ -1056,6 +1061,7 @@ class CollectorEngine(
             if (CollectorRules.isClaimQuestion(snapshot)) {
                 // Only the question opened; its own button (picked next) claims.
                 recorder.event("claim_question", fields = mapOf("text" to candidate.text))
+                answeringQuestion = true
                 return "claim_question"
             }
 
@@ -1084,6 +1090,15 @@ class CollectorEngine(
             val beforeText = before.looseText
             val afterText = snapshot.looseText
             if (beforeText.isNotEmpty() && beforeText == afterText) return "no_change"
+            if (answered) {
+                // The question's own button (HAHAGO 365 上傳步數, 2026-12-09
+                // 11:17): the dialog closing is no proof - the upload was still
+                // loading and its "上傳成功 … 無法獲得積分" came later. Only
+                // that late answer decides.
+                recorder.event("question_answered", fields = mapOf("text" to candidate.text))
+                frame.close()
+                return if (awaitLateConfirm(label, before)) "confirmed" else "changed"
+            }
             if (CollectorRules.isDirectClaim(candidate, snapshot, profile, expectAd)) {
                 recorder.event("direct_claim", fields = mapOf("text" to candidate.text))
                 recorder.shot(frame.bitmap, "${label}_claimed")
@@ -1115,17 +1130,6 @@ class CollectorEngine(
             delay(LATE_CONFIRM_POLL_MILLIS)
             val snapshot = readPlain("${label}_late_confirm_${index++}")
             if (isWrongPackage(snapshot) || CollectorRules.isUserShade(snapshot.foregroundPackage)) continue
-            CollectorRules.successText(snapshot, before)?.let { success ->
-                recorder.event("claim_success_text", fields = mapOf("text" to label, "message" to success, "late" to true))
-                saveCurrentScreen("${label}_success_late")
-                val close = CollectorRules.findDialogConfirm(snapshot, profile)
-                    ?: snapshot.find(CollectorRules.REFUSAL_CLOSE_TERMS)?.let { Target(it.text, it.bounds, it.score, it.source.name.lowercase()) }
-                if (close != null) {
-                    actor.tap(close.centerX, close.centerY)
-                    delay(1_000L)
-                }
-                return true
-            }
             CollectorRules.refusalText(snapshot)?.let { refusal ->
                 recorder.event("claim_refused", fields = mapOf("text" to label, "message" to refusal, "late" to true))
                 saveCurrentScreen("${label}_refused")
@@ -1136,6 +1140,17 @@ class CollectorEngine(
                     delay(1_000L)
                 }
                 return false
+            }
+            CollectorRules.successText(snapshot, before)?.let { success ->
+                recorder.event("claim_success_text", fields = mapOf("text" to label, "message" to success, "late" to true))
+                saveCurrentScreen("${label}_success_late")
+                val close = CollectorRules.findDialogConfirm(snapshot, profile)
+                    ?: snapshot.find(CollectorRules.REFUSAL_CLOSE_TERMS)?.let { Target(it.text, it.bounds, it.score, it.source.name.lowercase()) }
+                if (close != null) {
+                    actor.tap(close.centerX, close.centerY)
+                    delay(1_000L)
+                }
+                return true
             }
             val confirm = watch.confirmOn(snapshot) ?: continue
             recorder.event(

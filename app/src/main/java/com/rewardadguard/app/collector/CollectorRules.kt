@@ -476,6 +476,9 @@ object CollectorRules {
         "已經領取過", "已領取過", "已领取过", "今日已領取", "已達成過", "已經達成",
         "重複領取", "無法重複", "无法重复", "已經領過", "已領過", "今日已達", "已達上限",
         "明天再來", "明日再來",
+        // HAHAGO 365 2026-12-09 11:17: "上傳成功 … 您已達每日可獲得積分上限 3 分
+        // 所以無法獲得積分喔" - uploaded, but no points: not a reward.
+        "無法獲得積分", "无法获得积分", "積分上限", "积分上限",
         "already claimed", "come back tomorrow"
     )
     val REFUSAL_CLOSE_TERMS = listOf("確認", "確定", "知道了", "關閉", "好的", "OK")

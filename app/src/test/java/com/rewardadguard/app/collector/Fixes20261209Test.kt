@@ -114,6 +114,23 @@ class Fixes20261209Test {
         assertNull(CollectorRules.successText(after, after))
     }
 
+    @Test
+    fun `an upload past the daily points cap is refused, not a reward`() {
+        val capped = snap(
+            hahago, null,
+            b("上傳成功", 470, 940, 750, 1010),
+            b("今日上傳步數： 18,655", 360, 1080, 860, 1130),
+            b("您已達每日可獲得積分上限 3 分", 270, 1225, 950, 1280),
+            b("所以無法獲得積分喔", 395, 1295, 825, 1350),
+            b("確認", 560, 1480, 660, 1540)
+        )
+        assertNotNull(CollectorRules.refusalText(capped))
+        // A real points upload stays a success.
+        val paid = snap(hahago, null, b("上傳成功", 470, 940, 750, 1010), b("獲得積分 1 分", 420, 1080, 800, 1130))
+        assertNull(CollectorRules.refusalText(paid))
+        assertEquals("上傳成功", CollectorRules.successText(paid, snap(hahago, null)))
+    }
+
     private val milestones = CollectorProfiles.HAHAGO.splitPattern!!
 
     @Test
