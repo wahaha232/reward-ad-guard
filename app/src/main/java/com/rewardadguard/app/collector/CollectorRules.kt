@@ -872,6 +872,35 @@ object CollectorRules {
         "resume video", "keep watching", "continue watching"
     ).map { TextMatch.normalizeLoose(it) }.toSet()
 
+    /**
+     * Google's "回答問題以獲得獎勵" survey shown in place of a rewarded video
+     * (CASHZINE 2026-12-08 08:26): a question with checkboxes and 完成, and an
+     * X at the top left. Five X taps over 90 seconds left it on screen. The
+     * survey is never answered; it is skipped (user, 2026-12-09: 略過 then X).
+     */
+    fun isAdSurvey(snapshot: Snapshot): Boolean {
+        val text = snapshot.looseText
+        return SURVEY_PROMPTS.any { TextMatch.normalizeLoose(it) in text }
+    }
+
+    /** The survey's own skip button, exact label only. */
+    fun findSurveySkip(snapshot: Snapshot): Target? {
+        if (!isAdSurvey(snapshot)) return null
+        val skip = snapshot.boxes.firstOrNull { box ->
+            TextMatch.normalizeLoose(box.text) in SURVEY_SKIP_BUTTONS &&
+                validTapBounds(box.bounds, snapshot.width, snapshot.height, 0.02)
+        } ?: return null
+        return Target(skip.text, skip.bounds, 100, "survey_skip")
+    }
+
+    private val SURVEY_PROMPTS = listOf(
+        "回答問題以獲得獎勵", "回答问题以获得奖励", "回答問題即可獲得獎勵", "問卷調查", "问卷调查",
+        "answer a question to get", "answer questions to get", "answer a question to earn", "survey"
+    )
+    private val SURVEY_SKIP_BUTTONS = listOf(
+        "略過", "略过", "跳過", "跳过", "略過問卷", "跳過問卷", "略過問卷調查", "skip", "skip survey"
+    ).map { TextMatch.normalizeLoose(it) }.toSet()
+
     // Compiled once instead of on every screen reading (review 2026-11-23).
     private val AD_WORD = Regex("\\bAD\\b", RegexOption.IGNORE_CASE)
     private val RECEIVED_SHEET = Regex("\\d+\\s*[pP]\\s*已領取")

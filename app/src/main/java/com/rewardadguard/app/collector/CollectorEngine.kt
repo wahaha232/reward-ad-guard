@@ -1723,6 +1723,10 @@ class CollectorEngine(
         var remoteHostLogged = false
         var loadingSince = -1L
         var keepWatchTaps = 0
+        // Google survey ad (2026-12-08): frames seen, skips and Backs used.
+        var surveyFrames = 0
+        var surveySkips = 0
+        var surveyBacks = 0
         var sawSdkPage = false
         var leftMoreVideoDialog = false
         var molocoExtended = false
@@ -1999,6 +2003,37 @@ class CollectorEngine(
                 }
                 if (current != null) lastSequenceCurrent = current
                 val finalAd = sequenceTotal != null && current != null && current >= sequenceTotal!!
+
+                if (CollectorRules.isAdSurvey(snapshot)) {
+                    surveyFrames++
+                    if (surveyFrames == 1) {
+                        recorder.event("ad_survey", fields = mapOf("elapsed" to elapsed))
+                        recorder.shot(frame.bitmap, "${label}_survey")
+                    }
+                    val skip = CollectorRules.findSurveySkip(snapshot)
+                    if (skip != null && surveySkips < MAX_SURVEY_SKIPS) {
+                        surveySkips++
+                        recorder.event(
+                            "ad_survey_skip",
+                            fields = mapOf("text" to skip.text, "x" to skip.centerX, "y" to skip.centerY)
+                        )
+                        recorder.shot(frame.bitmap, "${label}_survey_skip")
+                        actor.tap(skip.centerX, skip.centerY)
+                        delay(1_500L)
+                        continue
+                    }
+                    // X tapped (the close flow below) and the survey is still
+                    // up a few frames later: keep a picture of what X opened,
+                    // then try Back once or twice.
+                    if (surveyFrames % SURVEY_BACK_EVERY == 0 && surveyBacks < MAX_SURVEY_BACKS) {
+                        surveyBacks++
+                        recorder.event("ad_survey_back", fields = mapOf("count" to surveyBacks))
+                        recorder.shot(frame.bitmap, "${label}_survey_stuck_$surveyBacks")
+                        actor.back()
+                        delay(1_500L)
+                        continue
+                    }
+                }
 
                 // An X pressed too early opens "确认关闭？…不会获得任何奖励" with
                 // 确认关闭 / 继续观看; nothing moves until one is pressed, and the
@@ -4530,6 +4565,11 @@ class CollectorEngine(
         private const val LATE_CONFIRM_WAIT_MILLIS = 3_000L
         private const val LATE_CONFIRM_POLL_MILLIS = 500L
         private const val AD_END_GRACE_MILLIS = 4_000L
+        /** Google survey ad: skip taps, Back presses, frames between Backs. */
+        private const val MAX_SURVEY_SKIPS = 2
+        private const val MAX_SURVEY_BACKS = 2
+        private const val SURVEY_BACK_EVERY = 6
+
         /** "继续观看" presses per ad before the old stuck handling takes over. */
         private const val MAX_KEEP_WATCH_TAPS = 3
         /** One Cashzine ad, retries included, gives up after this long. */

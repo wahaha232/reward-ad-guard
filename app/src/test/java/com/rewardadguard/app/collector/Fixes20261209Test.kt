@@ -203,6 +203,27 @@ class Fixes20261209Test {
         b("GO", 570, 1600, 650, 1660)
     )
 
+    private fun survey(vararg extra: TextBox) = snap(
+        CashzineRules.PACKAGE, gmsAd,
+        b("由 Google 技術提供", 160, 50, 530, 120),
+        b("回答問題以獲得獎勵", 50, 170, 480, 240),
+        b("您最近看過下列哪些保險供應商的線上影片廣告？", 50, 290, 1100, 360),
+        b("以上皆非", 160, 960, 330, 1030),
+        b("完成", 1020, 1160, 1100, 1220),
+        *extra
+    )
+
+    @Test
+    fun `the Google survey ad is recognised and its skip found`() {
+        assertTrue(CollectorRules.isAdSurvey(survey()))
+        assertNull("no skip button on the question itself", CollectorRules.findSurveySkip(survey()))
+        val withSkip = survey(b("略過", 700, 1500, 820, 1570), b("繼續作答", 300, 1500, 560, 1570))
+        assertEquals("略過", CollectorRules.findSurveySkip(withSkip)?.text)
+        // The survey's answers are never picked.
+        assertNull(CollectorRules.findSurveySkip(wheel("0")))
+        assertFalse(CollectorRules.isAdSurvey(wheel("0")))
+    }
+
     @Test
     fun `doubling chances are read off the wheel`() {
         assertEquals(0, CashzineRules.doublingChances(wheel("0")))
