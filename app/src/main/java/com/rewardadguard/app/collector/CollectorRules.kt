@@ -218,7 +218,11 @@ object CollectorRules {
     fun rewardCandidates(snapshot: Snapshot, profile: AppProfile): List<TextBoxMatch> {
         val nodeMatches = snapshot.copy(boxes = snapshot.boxesFrom(TextSource.NODE))
             .matches(profile.rewardTerms, profile.avoidTerms, profile.exactTerms)
-        val ocrMatches = snapshot.copy(boxes = snapshot.boxesFrom(TextSource.OCR))
+        val ocrBoxes = snapshot.boxesFrom(TextSource.OCR).let { boxes ->
+            val pattern = profile.splitPattern
+            if (pattern == null) boxes else boxes.flatMap { splitBox(it, pattern) }
+        }
+        val ocrMatches = snapshot.copy(boxes = ocrBoxes)
             .matches(profile.rewardTerms, profile.avoidTerms, profile.exactTerms)
         val chosen = when {
             !profile.useNodes -> ocrMatches
@@ -226,6 +230,32 @@ object CollectorRules {
             else -> ocrMatches
         }
         return chosen.sortedBy { termPriority(it.text, profile) }
+    }
+
+    /**
+     * One OCR line holding several buttons, cut into one box per [pattern]
+     * match, each placed by its share of the characters. HAHAGO 2026-12-09:
+     * after 2k (grey, read alone) the orange 4k / 6k / 8k / 10k joined by the
+     * bar were never tapped on 12-08 or 12-09 (each pays 20 H coins directly),
+     * consistent with one merged line that no exact term matches.
+     */
+    fun splitBox(box: TextBox, pattern: Regex): List<TextBox> {
+        val text = box.text
+        if (text.isEmpty()) return listOf(box)
+        val found = pattern.findAll(text).toList()
+        if (found.isEmpty()) return listOf(box)
+        // Each piece is the first capture group when there is one ("20" of
+        // "20 H"), without spaces or case ("4 K" -> "4k").
+        fun label(m: MatchResult): String =
+            (m.groups.drop(1).firstOrNull { it != null }?.value ?: m.value)
+                .filterNot { it.isWhitespace() }.lowercase()
+        if (found.size == 1 && label(found[0]) == text.trim().lowercase()) return listOf(box)
+        val w = box.bounds.width
+        return found.map { m ->
+            val left = box.bounds.left + w * m.range.first / text.length
+            val right = box.bounds.left + w * (m.range.last + 1) / text.length
+            TextBox(label(m), Box(left, box.bounds.top, right.coerceAtLeast(left + 1), box.bounds.bottom), box.source)
+        }
     }
 
     fun termPriority(text: String, profile: AppProfile): Int {

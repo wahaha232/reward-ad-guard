@@ -37,6 +37,12 @@ data class AppProfile(
     val rewardTerms: List<String>,
     val avoidTerms: List<String>,
     val exactTerms: List<String> = emptyList(),
+    /**
+     * Buttons OCR reads as one line ("4k 6k 8k 10k" along HAHAGO's step bar):
+     * a box holding two or more matches is split into one box per match, so
+     * an exact term can match each. Null: no splitting.
+     */
+    val splitPattern: Regex? = null,
     val chromeTerms: List<String>,
     val pageMarkers: List<String> = emptyList(),
     /** Title words of the app's own "no ad available" help dialog. */
@@ -288,16 +294,25 @@ object CollectorProfiles {
         // Where the rewards are, from the user's screenshots (2026-11-14):
         // the step milestones on 首頁 (2k ... 10k and the big 20 H bubble),
         // 上傳步數 on 365, and the 簽到 buttons on 個人 > 任務 (每月任務).
-        collectionTabs = listOf("首頁", "365", "任務"),
-        tabPoints = mapOf("365" to (328 to 2480), "首頁" to (140 to 2480), "個人" to (1078 to 2480)),
-        tabPaths = mapOf("任務" to listOf("個人", "任務")),
+        // 補領 (user, 2026-12-09): 首頁's top-right 補領 opens 點數紀錄 with
+        // one row per missed milestone of earlier days (2K步數任務 ...
+        // 狀態：待領取) and a green 領取 each; one tap paid 20 coins with the
+        // 恭喜獲得哈幣 / 確認 dialog, no ad. 一鍵領取 needs Premium.
+        collectionTabs = listOf("首頁", "365", "任務", "補領"),
+        tabPoints = mapOf(
+            "365" to (328 to 2480), "首頁" to (140 to 2480), "個人" to (1078 to 2480),
+            "補領" to (1072 to 270)
+        ),
+        tabPaths = mapOf("任務" to listOf("個人", "任務"), "補領" to listOf("首頁", "補領")),
         // 個人 > 任務 goes on below the first screen; rewards down there were
         // missed (user, 2026-11-24). Start at the top, then scroll for more.
-        tabScrolls = mapOf("任務" to TabScroll(pages = 3)),
+        tabScrolls = mapOf("任務" to TabScroll(pages = 3), "補領" to TabScroll(pages = 4)),
         // 任務 opens "← 每月任務", a page with no tab bar. Without these the
         // run took it for a stray screen, pressed Back out of it and scrolled
         // the wrong page (2026-11-24 09:04).
-        altChromeTerms = listOf("每月任務", "任務說明"),
+        altChromeTerms = listOf("每月任務", "任務說明", "點數紀錄"),
+        // The 2K / 4K icons beside each 點數紀錄 row are not buttons.
+        unavailablePairs = listOf("2k", "4k", "6k", "8k", "10k", "20").map { it to "點數紀錄" },
         rewardTerms = listOf(
             "上傳步數", "簽到", "領取", "領取獎勵", "補簽", "觀看廣告", "觀看影片",
             "2k", "4k", "6k", "8k", "10k", "20"
@@ -307,8 +322,15 @@ object CollectorProfiles {
         // 上傳步數 too: "今日上傳步數：9,977 步" is a statistics line and was
         // tapped six times on 2026-11-14 11:46.
         exactTerms = listOf("上傳步數", "簽到", "2k", "4k", "6k", "8k", "10k", "20"),
+        // 2026-12-09: 4k..10k (orange, joined by the bar) and the "20 H"
+        // bubble were never tapped on 12-08 or 12-09; each pays 20 coins with
+        // one tap. One OCR line "4k 6k 8k 10k" or "20 H" misses the exact
+        // terms, so such lines are cut into one box per milestone.
+        // Only a milestone followed by a space, another one or the end:
+        // "2K步數任務" on 點數紀錄 is a row title, not a button.
+        splitPattern = Regex("""(?<![\d.,])(\d{1,2}\s*[kK])(?=\s|\d|$)|^\s*(20)\s*[HhⒽ]?\s*$"""),
         avoidTerms = listOf(
-            "已完成", "已領取", "已補領", "已簽到", "補領", "Premium", "一鍵領取",
+            "已完成", "已領取", "已補領", "已簽到", "補領", "Premium", "一鍵領取", "待領取",
             "當日哈幣", "HAHAGO Premium", "去除廣告", "不影響挖礦", "挖礦", "兌換",
             "取消", "返回", "首頁", "365", "訓練", "揪團", "個人", "更多", "規則",
             "說明", "分享", "邀請", "設定", "登出", "商店", "購買", "儲值", "活動辦法",

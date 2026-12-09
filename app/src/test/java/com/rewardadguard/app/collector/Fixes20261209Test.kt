@@ -114,6 +114,65 @@ class Fixes20261209Test {
         assertNull(CollectorRules.successText(after, after))
     }
 
+    private val milestones = CollectorProfiles.HAHAGO.splitPattern!!
+
+    @Test
+    fun `one OCR line of milestones becomes one box each`() {
+        val line = b("4k 6k 8k 10k", 250, 1150, 1100, 1215)
+        val parts = CollectorRules.splitBox(line, milestones)
+        assertEquals(listOf("4k", "6k", "8k", "10k"), parts.map { it.text })
+        assertTrue(parts.zipWithNext().all { (a, c) -> a.bounds.centerX < c.bounds.centerX })
+        assertTrue(parts.all { it.bounds.top == 1150 && it.bounds.bottom == 1215 })
+        assertEquals(listOf("4k", "6k"), CollectorRules.splitBox(b("4K6K", 0, 0, 200, 50), milestones).map { it.text })
+    }
+
+    @Test
+    fun `the 20 H bubble reads as 20`() {
+        assertEquals(listOf("20"), CollectorRules.splitBox(b("20 H", 500, 1400, 720, 1500), milestones).map { it.text })
+        assertEquals(listOf("20"), CollectorRules.splitBox(b("20Ⓗ", 500, 1400, 720, 1500), milestones).map { it.text })
+    }
+
+    @Test
+    fun `row titles, dates and plain lines are left alone`() {
+        for (text in listOf("2K步數任務", "獎勵：哈幣20點", "2026-12-08", "今日上傳步數：9,977 步", "12 / 7分", "2k")) {
+            val box = b(text, 300, 1500, 900, 1560)
+            assertEquals(text, listOf(box), CollectorRules.splitBox(box, milestones))
+        }
+    }
+
+    @Test
+    fun `the merged home milestones become reward candidates`() {
+        val home = snap(
+            hahago, null,
+            b("2k", 120, 1150, 200, 1215),
+            b("4k 6k 8k 10k", 250, 1150, 1100, 1215),
+            b("首頁", 90, 2450, 190, 2510), b("365", 280, 2450, 380, 2510), b("個人", 1030, 2450, 1130, 2510)
+        )
+        val texts = CollectorRules.eligibleRewards(home, CollectorProfiles.HAHAGO).map { it.text }.toList()
+        assertTrue(texts.toString(), texts.containsAll(listOf("4k", "6k", "8k", "10k")))
+    }
+
+    @Test
+    fun `the make-up page taps 領取, never the K icons or 一鍵領取`() {
+        val page = snap(
+            hahago, null,
+            b("點數紀錄", 50, 260, 400, 350),
+            b("補領", 190, 520, 300, 580), b("收入", 560, 520, 660, 580), b("支出", 920, 520, 1030, 580),
+            b("一鍵領取", 800, 820, 1080, 900),
+            b("2K", 130, 1590, 230, 1690), b("2K步數任務", 310, 1560, 560, 1610),
+            b("獎勵：哈幣20點", 310, 1620, 600, 1670), b("狀態：待領取", 310, 1670, 550, 1720),
+            b("領取", 960, 1610, 1050, 1670),
+            b("4K", 130, 1860, 230, 1960), b("4K步數任務", 310, 1830, 560, 1880),
+            b("領取", 960, 1880, 1050, 1940)
+        )
+        val profile = CollectorProfiles.HAHAGO
+        assertTrue(CollectorRules.onSubPage(page, profile))
+        val picks = CollectorRules.eligibleRewards(page, profile).toList()
+        assertEquals(listOf("領取", "領取"), picks.map { it.text })
+        assertEquals(listOf("首頁", "補領"), profile.tabPaths["補領"])
+        assertTrue("補領" in profile.collectionTabs)
+    }
+
     // ---------------------------------------------------------- CASHZINE
 
     private val gmsAd = "com.google.android.gms.ads.AdActivity"
