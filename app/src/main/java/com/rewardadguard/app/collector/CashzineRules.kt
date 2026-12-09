@@ -138,6 +138,60 @@ object CashzineRules {
     fun hasBottomBar(snapshot: Snapshot): Boolean =
         CHROME_TERMS.count { bottomTab(snapshot, it) != null } >= 2
 
+    // ------------------------------------------------------------ Tapjoy promo
+
+    /**
+     * Phrases only the Tapjoy promo popup shows ("By Complete Tapjoy Game
+     * Tasks / You get Cash-Out in just 1 step / CLICK TO COMPLETE TASK NOW",
+     * user screenshot 2026-12-09 17:35). The Offer page's own Tapjoy entry
+     * does not carry them.
+     */
+    private val TAPJOY_PROMO_MARKERS = listOf(
+        "CLICK TO COMPLETE TASK", "COMPLETE TASK NOW", "By Complete Tapjoy",
+        "Complete Tapjoy Game Tasks", "Cash-Out in just 1 step"
+    )
+
+    /**
+     * The Tapjoy offer-wall promo that Cashzine pops up over the Invite /
+     * Offer page (also right after launch). It hides the page, so no step
+     * finds its buttons until it is closed.
+     */
+    fun tapjoyPromo(snapshot: Snapshot): Boolean {
+        if (snapshot.foregroundPackage != null && snapshot.foregroundPackage != PACKAGE) return false
+        val text = snapshot.looseText
+        return TAPJOY_PROMO_MARKERS.any { loose(it) in text }
+    }
+
+    /**
+     * The promo's close button: a round X with no text under the card. Its
+     * centre sits 7.8% of the screen height below the green "CLICK TO
+     * COMPLETE TASK NOW" button (1220x2712: button y 1654, X y 1866), at
+     * x=50% / y=68.8% when the button cannot be read. The green button itself
+     * opens the offer wall and is never tapped.
+     */
+    fun tapjoyPromoClose(snapshot: Snapshot): Target? {
+        if (!tapjoyPromo(snapshot) || snapshot.width <= 0 || snapshot.height <= 0) return null
+        val glyph = snapshot.boxes.firstOrNull { box ->
+            val raw = box.text.trim().lowercase()
+            raw in CollectorRules.CLOSE_GLYPHS &&
+                box.bounds.centerX in (snapshot.width * 0.40).toInt()..(snapshot.width * 0.60).toInt() &&
+                box.bounds.centerY in (snapshot.height * 0.60).toInt()..(snapshot.height * 0.80).toInt()
+        }
+        if (glyph != null) return glyph.target("tapjoy_close")
+        val cta = box(snapshot) { "completetask" in it || "clicktocomplete" in it }
+        val cx: Int
+        val cy: Int
+        if (cta != null) {
+            cx = cta.bounds.centerX.coerceIn((snapshot.width * 0.40).toInt(), (snapshot.width * 0.60).toInt())
+            cy = (cta.bounds.centerY + snapshot.height * 0.078).toInt()
+        } else {
+            cx = snapshot.width / 2
+            cy = (snapshot.height * 0.688).toInt()
+        }
+        if (cy >= snapshot.height * 0.85) return null
+        return Target("[X]", Box(cx - 40, cy - 40, cx + 40, cy + 40), 60, "tapjoy_close_fallback")
+    }
+
     /** "Invitation" / "Offer" at the top of the Invite page. */
     fun topTab(snapshot: Snapshot, name: String): Target? =
         exact(snapshot, name) { it.bottom <= snapshot.height * 0.10 }?.target("top_tab")

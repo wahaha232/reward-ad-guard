@@ -49,6 +49,45 @@ class CashzineRulesTest {
         assertEquals(CollectorProfiles.CASHZINE, CollectorProfiles.byKey("cz"))
     }
 
+    // User screenshot 2026-12-09 17:35 (858x1907, scaled to 1220x2712 here).
+    private val tapjoyPromo = arrayOf(
+        b("By Complete Tapjoy", 290, 1080, 900, 1160, TextSource.OCR),
+        b("Game Tasks", 410, 1150, 790, 1230, TextSource.OCR),
+        b("You get Cash-Out in just 1 step", 265, 1270, 740, 1350, TextSource.OCR),
+        b("CLICK TO COMPLETE TASK NOW >", 285, 1610, 935, 1700, TextSource.OCR)
+    )
+
+    @Test
+    fun tapjoyPromoClosesWithTheRoundXUnderTheCard() {
+        val s = snap(*tapjoyPromo, *bottomBar, b("Offer", 700, 160, 820, 220))
+        assertTrue(CashzineRules.tapjoyPromo(s))
+        val close = CashzineRules.tapjoyPromoClose(s)!!
+        // Real X centre on the screenshot: (428,1312) -> (609,1866).
+        assertTrue(close.centerX in 560..660)
+        assertTrue(close.centerY in 1820..1910)
+        // Never the green button.
+        assertFalse(close.bounds.contains(610, 1655))
+    }
+
+    @Test
+    fun tapjoyPromoUsesAReadableXAndFallsBackToTheScreenRatio() {
+        val glyph = snap(*tapjoyPromo, b("×", 580, 1830, 640, 1900, TextSource.OCR))
+        assertEquals("tapjoy_close", CashzineRules.tapjoyPromoClose(glyph)!!.source)
+        val noButton = snap(b("By Complete Tapjoy Game Tasks", 290, 1080, 900, 1230, TextSource.OCR))
+        val close = CashzineRules.tapjoyPromoClose(noButton)!!
+        assertEquals(610, close.centerX)
+        assertEquals((2712 * 0.688).toInt(), close.centerY)
+    }
+
+    @Test
+    fun theOfferPagesOwnTapjoyEntryIsNotThePromo() {
+        val s = snap(b("Offer", 700, 160, 820, 220), b("Tapjoy", 100, 1500, 300, 1560), b("Play Now", 900, 1500, 1100, 1560))
+        assertFalse(CashzineRules.tapjoyPromo(s))
+        assertNull(CashzineRules.tapjoyPromoClose(s))
+        val other = s.copy(foregroundPackage = "com.example", boxes = tapjoyPromo.toList())
+        assertFalse(CashzineRules.tapjoyPromo(other))
+    }
+
     @Test
     fun invitePageWatchPill() {
         val top = arrayOf(b("Invitation", 480, 160, 640, 220), b("Offer", 700, 160, 820, 220))

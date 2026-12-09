@@ -621,6 +621,11 @@ class CollectorEngine(
             val snapshot = readPlain("ready_$index")
             if (blocked(snapshot)) return
             if (profile.lineRules && clearLineOverlays(snapshot)) return@repeat
+            if (profile.cashzineMode && CashzineRules.tapjoyPromo(snapshot)) {
+                recorder.event("startup_tapjoy_promo")
+                czCloseTapjoyPromo(snapshot, "ready_$index")
+                return@repeat
+            }
             if (CollectorRules.looksLikeAd(snapshot, profile)) {
                 recorder.event("startup_ad")
                 handleAd(assumeAd = false, label = "startup")
@@ -3231,6 +3236,47 @@ class CollectorEngine(
             snapshot = czRead("${label}_back", ocr)
             if (isWrongPackage(snapshot)) return null
         }
+        if (CashzineRules.tapjoyPromo(snapshot)) {
+            snapshot = czCloseTapjoyPromo(snapshot, label, ocr) ?: return null
+        }
+        return snapshot
+    }
+
+    /**
+     * Closes Cashzine's Tapjoy promo popup ("CLICK TO COMPLETE TASK NOW",
+     * user 2026-12-09 17:35: up at launch, the run could not go on). Taps the
+     * round X under the card, then Back if it is still up; never the green
+     * button. Returns the screen after, or null when it would not close.
+     */
+    private suspend fun czCloseTapjoyPromo(first: Snapshot, label: String, ocr: Boolean = true): Snapshot? {
+        var snapshot = first
+        repeat(CZ_PROMO_CLOSE_ATTEMPTS) { attempt ->
+            if (!CashzineRules.tapjoyPromo(snapshot)) return snapshot
+            if (!awaitRunning()) return null
+            val close = if (attempt < CZ_PROMO_CLOSE_ATTEMPTS - 1) CashzineRules.tapjoyPromoClose(snapshot) else null
+            if (attempt == 0) saveCurrentScreen("${label}_tapjoy_promo")
+            if (close != null) {
+                czTap(close, "cz_tapjoy_close")
+            } else {
+                recorder.event("cz_tapjoy_back", fields = mapOf("attempt" to attempt))
+                actor.back()
+            }
+            delay(1_500L)
+            snapshot = czRead("${label}_tapjoy_$attempt", ocr)
+            if (isWrongPackage(snapshot)) {
+                // The tap opened the offer wall or a store after all: go back.
+                recorder.event("cz_tapjoy_left_app", fields = mapOf("package" to snapshot.foregroundPackage))
+                recoverToApp()
+                snapshot = czRead("${label}_tapjoy_back_$attempt", ocr)
+                if (isWrongPackage(snapshot)) return null
+            }
+        }
+        if (CashzineRules.tapjoyPromo(snapshot)) {
+            recorder.event("cz_tapjoy_stuck")
+            publish("CASHZINE：Tapjoy 彈窗關不掉，請手動按下方的 ✕")
+            return null
+        }
+        recorder.event("cz_tapjoy_closed")
         return snapshot
     }
 
@@ -4547,6 +4593,8 @@ class CollectorEngine(
         private const val CZ_RECHECK_MAX_MILLIS = 15L * 60_000L
         /** Stuck / timed-out ads on the way home before the fresh restart. */
         private const val CZ_HOME_STUCK_ADS = 2
+        /** Taps on the Tapjoy promo X, the last one Back instead. */
+        private const val CZ_PROMO_CLOSE_ATTEMPTS = 3
         private const val READING_TIERS_PER_OPEN = 6
         private const val AD_START_POLL_MILLIS = 2_000L
         private const val LINE_CONFIRM_READS = 5
