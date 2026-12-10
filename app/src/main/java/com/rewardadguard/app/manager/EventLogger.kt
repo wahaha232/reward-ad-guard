@@ -47,9 +47,15 @@ class EventLogger(
 
     private var insertCount = 0
 
+    /** Day files on shared storage that outlive the 500-row trim (2026-12-10). */
+    private val fileMirror = EventFileMirror(
+        dirProvider = { appContext.getExternalFilesDir(null)?.let { java.io.File(it, EventFileMirror.DIR_NAME) } }
+    )
+
     private val writer = scope.launch {
             for (record in queue) {
                 budget.release()
+                fileMirror.append(record)
                 try {
                     db.eventDao().insert(record)
                     insertCount++
