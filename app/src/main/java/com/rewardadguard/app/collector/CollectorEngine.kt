@@ -2075,6 +2075,7 @@ class CollectorEngine(
                     val tryNow = activeNow()
                     val targets = CollectorRules.findCloseTargets(snapshot, profile, frame.corners)
                         .filter { !triedX.isBlocked(it.centerX, it.centerY, tryNow) }
+                        .filter { !remoteAd || RemoteAdHost.inControlBand(it.centerY, snapshot.height) }
                     var tappedAny = false
                     for (target in targets.take(2)) {
                         tappedAny = true
@@ -2113,6 +2114,7 @@ class CollectorEngine(
                 val cashzinePage = profile.cashzineMode && CashzineRules.isOwnScreen(snapshot)
                 if (!cashzinePage && adSeen && nextClicks < profile.maxNextAds && elapsed >= profile.adMinWatchMillis) {
                     val next = CollectorRules.findNextTargets(snapshot, profile, frame.corners)
+                        .filter { !remoteAd || RemoteAdHost.inControlBand(it.centerY, snapshot.height) }
                     if (next.isNotEmpty()) {
                         val target = next.first()
                         nextClicks++
@@ -2136,7 +2138,10 @@ class CollectorEngine(
                 val skipWait = profile.adMinWatchMillis +
                     if (finalAd) 0L else profile.cornerSkipGraceMillis
                 if (!cashzinePage && adSeen && elapsed >= skipWait && cornerSkips < profile.maxCornerSkips) {
-                    val skip = frame.corners.firstOrNull { it.kind == "next" }
+                    val skip = frame.corners.firstOrNull {
+                        it.kind == "next" &&
+                            (!remoteAd || RemoteAdHost.inControlBand(it.bounds.centerY, snapshot.height))
+                    }
                     if (skip != null) {
                         cornerSkips++
                         recorder.event(

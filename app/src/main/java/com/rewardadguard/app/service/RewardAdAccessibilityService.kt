@@ -19,6 +19,7 @@ import com.rewardadguard.app.collector.CollectorEnvironment
 import com.rewardadguard.app.collector.CollectorState
 import com.rewardadguard.app.collector.Foreground
 import com.rewardadguard.app.collector.GuardYield
+import com.rewardadguard.app.collector.RemoteAdHost
 import com.rewardadguard.app.data.AppSettings
 import com.rewardadguard.app.data.AssistAction
 import com.rewardadguard.app.data.EventType
@@ -879,6 +880,25 @@ class RewardAdAccessibilityService : AccessibilityService() {
         now: Long,
         chained: Boolean = false
     ) {
+        // Meta can draw the reward app's own ad inside the Facebook app
+        // (AudienceNetworkRemoteActivity). That window is the ad, not a jump:
+        // Back on it threw away LINE 散步趣's ticket ad within a second of it
+        // opening (2026-12-10 16:13). Whatever the ad opens next (Chrome) is
+        // still judged as usual.
+        val remoteActivity = activityByPackage[current] ?: event.className?.toString()
+        if (RemoteAdHost.isAdSurface(current, remoteActivity)) {
+            logger.log(
+                eventType = EventType.EXTRA_INFO,
+                sessionId = sessionManager.currentSessionId ?: NO_SESSION,
+                sourcePackage = previous,
+                destinationPackage = current,
+                detectionMethod = "REMOTE_AD_HOST",
+                action = "PASSIVE",
+                result = "SKIPPED",
+                message = "ad drawn by $current ($remoteActivity)"
+            )
+            return
+        }
         val uriScheme = event.contentDescription?.toString()?.substringBefore("://")
         val decision = redirectGuard.onForegroundChanged(
             previousPackage = previous,

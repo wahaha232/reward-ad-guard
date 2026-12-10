@@ -32,6 +32,16 @@ class RemoteAdHostTest {
         assertFalse(RemoteAdHost.isAdSurface(null, metaAd))
     }
 
+    @Test
+    fun onlyMetasTopBarIsTappableOnTheWebStage() {
+        // LINE 散步趣 2026-12-10, 1220x2712: ▶| / X at (1124,192) are Meta's;
+        // the site's translate ⊗ (1044,337) and 「是」 (1044,510) are not.
+        assertTrue(RemoteAdHost.inControlBand(192, 2712))
+        assertFalse(RemoteAdHost.inControlBand(337, 2712))
+        assertFalse(RemoteAdHost.inControlBand(510, 2712))
+        assertFalse(RemoteAdHost.inControlBand(10, 0))
+    }
+
     private val target = "jp.paddleinc.walk"
 
     @Test

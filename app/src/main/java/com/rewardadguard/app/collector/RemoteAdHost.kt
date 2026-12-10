@@ -33,4 +33,18 @@ object RemoteAdHost {
         val cls = activity?.trim().orEmpty()
         return pkg in HOST_PACKAGES && cls.startsWith(AD_ACTIVITY_PREFIX)
     }
+
+    /**
+     * Meta's own controls (▶| next ad, X close) sit in a thin bar at the top.
+     * After ~13 s the video turns into the advertiser's web page ("Preview
+     * of ihg.com"), and everything below that bar is the site: its translate
+     * banner's ⊗ (1044,337) and 「是」 (1044,510) were taken for the ad's X,
+     * the site then opened Chrome, and the ▶| tapped right after was blamed
+     * and banned (LINE 散步趣 2026-12-10, every 步數/時間 ticket lost).
+     * Untouched, ▶| leads to "Ad 2 of 2" and that ad's X pays the reward.
+     */
+    private const val CONTROL_BAND_RATIO = 0.10
+
+    fun inControlBand(centerY: Int, screenHeight: Int): Boolean =
+        screenHeight > 0 && centerY <= screenHeight * CONTROL_BAND_RATIO
 }
