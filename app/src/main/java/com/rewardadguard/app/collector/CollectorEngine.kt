@@ -3102,6 +3102,8 @@ class CollectorEngine(
     private var czHomeFreshRestarts = 0
     /** Time cap for reading and Shorts during the look-back pass; null = normal run. */
     private var czRecheckCapMillis: Long? = null
+    /** Long steps (reading, shorts) that reached the reader / player in this run. */
+    private val czEntered = HashSet<String>()
     private fun czVideosOut(): Boolean = czNoVideo >= NO_VIDEO_LIMIT
 
     /** Presses Confirm on Cashzine's "Video is not available"; true when it was up. */
@@ -3134,6 +3136,7 @@ class CollectorEngine(
         )
         val only = CashzineRunOptions.steps
         if (only != null) recorder.event("cz_steps_only", fields = mapOf("steps" to only.joinToString(",")))
+        czEntered.clear()
         for ((name, step) in steps) {
             if (!CashzineRules.shouldRunStep(name, only)) continue
             if (!awaitRunning() || adTrapped) break
@@ -3173,16 +3176,24 @@ class CollectorEngine(
         val before = rewards
         recorder.event("cz_recheck_start", fields = mapOf("rewards" to rewards))
         publish("CASHZINE：回頭檢查有沒有漏收的獎勵")
-        czRecheckCapMillis = CZ_RECHECK_STEP_MILLIS
         try {
             for ((name, step) in steps) {
                 if (name.endsWith("_again")) continue
                 if (!CashzineRules.shouldRunStep(name, only)) continue
                 if (!awaitRunning() || adTrapped) break
                 if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
-                if (activeNow() - started >= CZ_RECHECK_MAX_MILLIS) {
+                val entered = name in czEntered
+                if (activeNow() - started >= CZ_RECHECK_MAX_MILLIS &&
+                    CashzineRules.recheckTimeCapSkips(name, entered)
+                ) {
                     recorder.event("cz_recheck_time_cap", fields = mapOf("step" to name))
-                    break
+                    continue
+                }
+                // A reading / shorts step that never got going in the main run
+                // (2026-12-10 17:15) gets its full time here, not 5 minutes.
+                czRecheckCapMillis = CashzineRules.recheckCapMillis(name, entered, CZ_RECHECK_STEP_MILLIS)
+                if (czRecheckCapMillis == null) {
+                    recorder.event("cz_recheck_full_time", fields = mapOf("step" to name))
                 }
                 val stepBefore = rewards
                 czRecordAction("CZ_STEP", "step=recheck_$name rewards=$rewards")
@@ -3475,8 +3486,19 @@ class CollectorEngine(
         return page
     }
 
-    /** Invite > Offer. */
+    /**
+     * Invite > Offer, tried twice: an ad on the way can open another app
+     * (2026-12-10 17:15: X/Twitter came up and reading was skipped for the
+     * whole main run).
+     */
     private suspend fun czOpenOffer(label: String): Snapshot? {
+        czOpenOfferOnce(label)?.let { return it }
+        if (!awaitRunning() || adTrapped) return null
+        recorder.event("cz_offer_retry", fields = mapOf("label" to label))
+        return czOpenOfferOnce("${label}_retry")
+    }
+
+    private suspend fun czOpenOfferOnce(label: String): Snapshot? {
         val invite = czOpenInvite(label) ?: return null
         val offer = CashzineRules.topTab(invite, "Offer") ?: return null
         czTap(offer, "cz_tab_offer")
@@ -3966,7 +3988,16 @@ class CollectorEngine(
         if (!czTap(readNow, "cz_read_now")) return
         delay(3_000L)
         var snapshot = czFinishEnteringReader("cz_read") ?: return
+        czEntered.add("reading")
         val started = activeNow()
+        // Time spent in ads (a tier's extra video, a stray ad) does not count
+        // against the reading cap: 2026-12-10 17:18 an InMobi ad took 2 of the
+        // look-back's 5 minutes and the 300 tier was never reached.
+        var adMillis = 0L
+        suspend fun timedAd(block: suspend () -> Unit) {
+            val t0 = activeNow()
+            try { block() } finally { adMillis += activeNow() - t0 }
+        }
         var lastClaimAt = started
         var lastCounter: String? = CashzineRules.readerCounter(snapshot)
         var lastCounterAt = started
@@ -3978,8 +4009,8 @@ class CollectorEngine(
         while (awaitRunning()) {
             if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
             val now = activeNow()
-            if (now - started >= (czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)) {
-                recorder.event("cz_reading_time_cap", fields = mapOf("swipes" to swipes))
+            if (now - started - adMillis >= (czRecheckCapMillis ?: CashzineRunOptions.readingMaxMillis ?: READING_MAX_MILLIS)) {
+                recorder.event("cz_reading_time_cap", fields = mapOf("swipes" to swipes, "adSeconds" to adMillis / 1000))
                 break
             }
             // Progress is a Claim, the corner's coin count growing or a "+N"
@@ -4009,7 +4040,7 @@ class CollectorEngine(
                 when {
                     CashzineRules.awarded(s) -> czCloseAwarded("cz_read_stray")
                     CashzineRules.earnPanel(s) -> actor.back()
-                    czRealAd(s) -> handleAd(assumeAd = true, label = "cz_read_ad")
+                    czRealAd(s) -> timedAd { handleAd(assumeAd = true, label = "cz_read_ad") }
                     else -> {
                         saveCurrentScreen("cz_read_lost_$lostReader")
                         // An ad timeout / recover_to_app can drop us back on HomeActivity
@@ -4055,8 +4086,8 @@ class CollectorEngine(
                 break
             }
             val claim = CashzineRules.readerClaim(s) ?: continue
+            timedAd { czClaimTiers(claim) }
             lastClaimAt = activeNow()
-            czClaimTiers(claim)
             if (czDoneToday("reading")) break
             val total = czReadingToday()
             if (CashzineRules.readingCapReached(total)) {
@@ -4122,8 +4153,9 @@ class CollectorEngine(
         if (!czTap(entry, "cz_shorts_entry")) return
         delay(3_000L)
         if (!czShortsPlay("cz_shorts_open")) return
+        czEntered.add("shorts")
         val started = activeNow()
-        val limit = CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS
+        val limit = czRecheckCapMillis ?: CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS
         var videos = 0
         var lost = 0
         var panelOpens = 0

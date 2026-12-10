@@ -270,14 +270,31 @@ class CashzineRulesTest {
     }
 
     @Test
-    fun shortsSkippedInNormalRuns() {
-        assertFalse("shorts" in CashzineRules.STEPS)
-        assertFalse(CashzineRules.shouldRunStep("shorts", null))
+    fun shortsRunAgainInNormalRuns() {
+        // 2026-12-10 17:5x: with shorts skipped the tiers 30~250 stayed unclaimed.
+        assertTrue("shorts" in CashzineRules.STEPS)
+        assertTrue(CashzineRules.STEPS.indexOf("reading") < CashzineRules.STEPS.indexOf("shorts"))
+        assertTrue(CashzineRules.STEPS.indexOf("shorts") < CashzineRules.STEPS.indexOf("extra"))
+        assertTrue(CashzineRules.shouldRunStep("shorts", null))
         assertTrue(CashzineRules.shouldRunStep("checkin", null))
         assertTrue(CashzineRules.shouldRunStep("reading", null))
         assertTrue(CashzineRules.shouldRunStep("extra", null))
-        assertTrue(CashzineRules.shouldRunStep("shorts", setOf("shorts")))
-        assertEquals(setOf("reading"), CashzineRules.EXTRA_CARD_KINDS)
+        assertFalse(CashzineRules.shouldRunStep("shorts", setOf("reading")))
+        assertEquals(setOf("reading", "shorts"), CashzineRules.EXTRA_CARD_KINDS)
+    }
+
+    @Test
+    fun recheckGivesSkippedLongStepsTheirFullTime() {
+        val cap = 5L * 60_000L
+        // 17:15: reading never reached the reader, so the look-back reads in full.
+        assertNull(CashzineRules.recheckCapMillis("reading", enteredInMainRun = false, stepCapMillis = cap))
+        assertNull(CashzineRules.recheckCapMillis("shorts", enteredInMainRun = false, stepCapMillis = cap))
+        assertEquals(cap, CashzineRules.recheckCapMillis("reading", enteredInMainRun = true, stepCapMillis = cap))
+        assertEquals(cap, CashzineRules.recheckCapMillis("lucky", enteredInMainRun = false, stepCapMillis = cap))
+        assertFalse(CashzineRules.recheckTimeCapSkips("reading", enteredInMainRun = false))
+        assertFalse(CashzineRules.recheckTimeCapSkips("extra", enteredInMainRun = true))
+        assertTrue(CashzineRules.recheckTimeCapSkips("shorts", enteredInMainRun = true))
+        assertTrue(CashzineRules.recheckTimeCapSkips("coins", enteredInMainRun = false))
     }
 
     @Test

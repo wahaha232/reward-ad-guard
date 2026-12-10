@@ -80,15 +80,35 @@ object CashzineRules {
     /**
      * Steps of one Cashzine run, in order. A test can run only some of them
      * ([CashzineRunOptions]); the user's runs always do all of them.
-     * Shorts collection is skipped in normal runs (user, 2026-12-10).
+     * Shorts were left out by 1.2.77 and are back since 1.2.80 (user,
+     * 2026-12-10 17:5x: the tiers 30~250 and the shorts +600 stayed unclaimed).
      */
-    val STEPS = listOf("checkin", "watch60", "lucky", "coins", "watch60_again", "reading", "extra", "recheck")
+    val STEPS = listOf("checkin", "watch60", "lucky", "coins", "watch60_again", "reading", "shorts", "extra", "recheck")
 
     /** Steps skipped in normal Cashzine runs unless explicitly requested via [CashzineRunOptions.steps]. */
-    val SKIPPED_STEPS = setOf("shorts")
+    val SKIPPED_STEPS: Set<String> = emptySet()
 
-    /** Extra-reward cards to collect on the Offer page (shorts excluded). */
-    val EXTRA_CARD_KINDS = setOf("reading")
+    /** Extra-reward cards to collect on the Offer page. */
+    val EXTRA_CARD_KINDS = setOf("reading", "shorts")
+
+    /** Steps that read or watch for many minutes; the look-back pass caps them. */
+    val LONG_STEPS = setOf("reading", "shorts")
+
+    /**
+     * Time cap for [step] in the look-back pass: a long step whose main run
+     * never reached the reader / player (2026-12-10 17:15: an ad on the way to
+     * Offer opened X and reading was skipped) gets its normal time (null),
+     * otherwise [stepCapMillis].
+     */
+    fun recheckCapMillis(step: String, enteredInMainRun: Boolean, stepCapMillis: Long): Long? =
+        if (step in LONG_STEPS && !enteredInMainRun) null else stepCapMillis
+
+    /**
+     * Whether the look-back pass's overall time cap may skip [step]. A long
+     * step's first real try and the +600 claim (one ad each) still run.
+     */
+    fun recheckTimeCapSkips(step: String, enteredInMainRun: Boolean): Boolean =
+        !(step in LONG_STEPS && !enteredInMainRun) && step != "extra"
 
     /** Whether a Cashzine step should run given optional [only] filter from [CashzineRunOptions]. */
     fun shouldRunStep(name: String, only: Set<String>?): Boolean {
