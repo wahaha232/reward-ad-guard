@@ -4147,8 +4147,28 @@ class CollectorEngine(
             publish("CASHZINE：今天看短劇的階梯都領完了，跳過")
             return
         }
+        // Ready tiers sit on the Offer page; claim them before watching more.
+        czClaimOfferTiers("shorts", "cz_shorts")
         if (czOpenOffer("cz_shorts") == null) return
-        val entry = czScrollFind("cz_shorts_find", 6) { CashzineRules.shortsEntry(it) }?.second ?: return
+        var complete: Snapshot? = null
+        val entry = czScrollFindQuiet("cz_shorts_find", 6) { s ->
+            if (CashzineRules.offerTasksComplete(s, "shorts")) {
+                complete = s
+                Target("[complete]", Box(0, 0, 1, 1), 0, "shorts_complete")
+            } else {
+                CashzineRules.shortsEntry(s) ?: CashzineRules.shortsExtraWatchNow(s)
+            }
+        }
+        complete?.let {
+            recorder.event("cz_shorts_tasks_complete")
+            czMarkDone("shorts", it)
+            return
+        }
+        if (entry == null) {
+            recorder.event("cz_not_found", fields = mapOf("label" to "cz_shorts_find"))
+            saveCurrentScreen("cz_shorts_find_not_found")
+            return
+        }
         publish("CASHZINE：看 Shorts 短影音")
         if (!czTap(entry, "cz_shorts_entry")) return
         delay(3_000L)
@@ -4286,7 +4306,58 @@ class CollectorEngine(
 
     // -- +600 saved by reading / shorts, claimed by watching videos ------------
 
+    /**
+     * Claims the ready tiers of [kind] ("shorts" / "reading") right on the
+     * Offer page (2026-12-11: the shorts tiers 30~250 sat there as "Claim"
+     * all day and were never pressed, so the shorts +600 stayed at 0).
+     * Returns how many were claimed; ends wherever the last award left it.
+     */
+    private suspend fun czClaimOfferTiers(kind: String, label: String): Int {
+        var claimed = 0
+        val awardKind = if (kind == "shorts") "cz_shorts_tier" else "cz_read_tier"
+        val name = if (kind == "shorts") "Shorts" else "閱讀"
+        for (i in 0 until OFFER_TIER_CLAIMS) {
+            if (!awaitRunning() || adTrapped) break
+            if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
+            if (czOpenOffer("${label}_tiers_$i") == null) break
+            val tier = czScrollFindQuiet("${label}_tier_find_$i", 6) { CashzineRules.offerTierClaim(it, kind) } ?: break
+            publish("CASHZINE：領 $name 階梯")
+            czPause(800L, 1_600L)
+            if (!czTap(tier, "cz_offer_tier_claim")) break
+            delay(2_000L)
+            val after = czScreen("${label}_tier_after_$i") ?: break
+            if (!CashzineRules.awarded(after)) {
+                recorder.event("cz_offer_tier_no_award", fields = mapOf("kind" to kind))
+                czLogScreen("cz_offer_tier_no_award_screen", after)
+                saveCurrentScreen("${label}_tier_no_award_$i")
+                break
+            }
+            claimed++
+            czCountAward(after, awardKind, name)
+            CashzineRules.awardedAmount(after)?.let { if (kind == "shorts") czAddShorts(it) else czAddReading(it) }
+            czAfterAward("${label}_tier_award_$i")
+        }
+        recorder.event("cz_offer_tiers_done", fields = mapOf("kind" to kind, "claimed" to claimed))
+        return claimed
+    }
+
+    /** [czScrollFind] without the not-found event and screenshot: absence is normal here. */
+    private suspend fun <T : Any> czScrollFindQuiet(label: String, pages: Int, finder: (Snapshot) -> T?): T? {
+        for (page in 0..pages) {
+            val snapshot = czScreen("${label}_$page") ?: return null
+            finder(snapshot)?.let { return it }
+            if (page == pages) break
+            val (w, h) = foregroundSize()
+            val x = (w * kotlin.random.Random.nextDouble(0.55, 0.75)).toInt()
+            actor.swipe(x, (h * 0.70).toInt(), x, (h * 0.40).toInt(), 450L)
+            czPause(1_200L, 1_800L)
+        }
+        return null
+    }
+
     private suspend fun czExtraRewards() {
+        // Tiers first (no ad needed): their coins fill the extra cards' pools.
+        for (kind in CashzineRules.EXTRA_CARD_KINDS) czClaimOfferTiers(kind, "cz_extra_$kind")
         if (czVideosOut()) {
             recorder.event("cz_skip_no_video", fields = mapOf("step" to "extra"))
             return
@@ -4611,6 +4682,8 @@ class CollectorEngine(
         private const val SHORTS_MAX_MILLIS = 30L * 60_000L
         /** Times the tier panel may show up over the player in one Shorts step. */
         private const val SHORTS_PANEL_OPENS = 5
+        /** Most tiers one section shows (30 60 90 180 250 / reading's five) plus one. */
+        private const val OFFER_TIER_CLAIMS = 6
         private const val SHORTS_REPLAYS = 3
         private const val SHORTS_WATCH_MIN_MILLIS = 12_000L
         private const val SHORTS_WATCH_MAX_MILLIS = 25_000L

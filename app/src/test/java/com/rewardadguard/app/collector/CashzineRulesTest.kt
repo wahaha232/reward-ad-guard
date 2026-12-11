@@ -161,6 +161,53 @@ class CashzineRulesTest {
         assertEquals("Claim", c.button!!.text)
     }
 
+    /** Offer page on 2026-12-09 22:28 (shot 0007_cz_extra_shorts_no_button, x1.36). */
+    private fun offerSections() = snap(
+        b("Today's tasks are complete. Come and continue tomorrow!", 100, 300, 1080, 390),
+        b("30", 180, 570, 240, 640), b("Claimed", 150, 665, 270, 705),
+        b("60", 380, 570, 440, 640), b("Claim", 350, 665, 470, 705),
+        b("90", 580, 570, 640, 640), b("Claim", 550, 665, 670, 705),
+        b("250", 980, 570, 1040, 640), b("Claim", 950, 665, 1070, 705),
+        b("Earn Extra Rewards by Watching Shorts", 155, 805, 1085, 858),
+        b("Already saved 30 coins. Save up by watching videos to claim all", 155, 970, 1000, 1060),
+        b("30/600", 250, 1110, 380, 1160), b("Watch Now", 830, 1100, 1110, 1170),
+        b("Earned by Reading", 110, 1320, 600, 1380), b("Claim now", 850, 1430, 1135, 1500),
+        b("Today's tasks are complete. Come and continue tomorrow!", 105, 1540, 1080, 1630),
+        b("360", 800, 1810, 870, 1870), b("Claimed", 780, 1880, 900, 1920),
+        b("500", 1000, 1810, 1080, 1870), b("Claim", 980, 1880, 1100, 1920),
+        b("Earn extra rewards by reading", 155, 2040, 860, 2090),
+        b("700/1200", 400, 2280, 560, 2330), b("Read now", 860, 2270, 1110, 2340)
+    )
+
+    @Test
+    fun offerPageTiersAreClaimedWhereTheyStand() {
+        // 2026-12-11: these "Claim"s were never pressed; the shorts +600 stayed at 0.
+        val s = offerSections()
+        val shorts = CashzineRules.offerTierClaim(s, "shorts")!!
+        assertEquals(410, shorts.bounds.centerX)
+        val reading = CashzineRules.offerTierClaim(s, "reading")!!
+        assertEquals(1040, reading.bounds.centerX)
+        assertTrue(CashzineRules.offerTasksComplete(s, "shorts"))
+        assertTrue(CashzineRules.offerTasksComplete(s, "reading"))
+        assertEquals("Watch Now", CashzineRules.shortsExtraWatchNow(s)!!.text)
+        assertNull(CashzineRules.shortsEntry(s))
+        // "Claim now" beside a title and "Claimed" are not tiers to press.
+        val none = snap(
+            b("Claim now", 850, 600, 1135, 660), b("Claimed", 150, 665, 270, 705),
+            b("Earn Extra Rewards by Watching Shorts", 155, 805, 1085, 858)
+        )
+        assertNull(CashzineRules.offerTierClaim(none, "shorts"))
+        assertFalse(CashzineRules.offerTasksComplete(none, "shorts"))
+    }
+
+    @Test
+    fun readingExtraCardIsKeptWhenItsTotalIsNot600() {
+        // "700/1200" (2026-12-09 22:28) was skipped by a 600-only check.
+        val card = CashzineRules.extraCards(offerSections()).single { it.kind == "reading" }
+        assertEquals(700, card.saved)
+        assertEquals(1200, card.total)
+    }
+
     @Test
     fun ownPagesAreNotAds() {
         assertTrue(CashzineRules.isOwnPage(CashzineRules.PACKAGE, "com.novelah.page.h5.H5Activity"))

@@ -460,7 +460,9 @@ object CashzineRules {
         for (box in snapshot.boxes) {
             val m = EXTRA_PROGRESS.matchEntire(box.text.trim()) ?: continue
             val total = m.groupValues[2].toInt()
-            if (total != 600) continue
+            // Not always 600: reading's became 1200 (2026-12-09 22:28,
+            // "700/1200"), and a 600-only check skipped that card for good.
+            if (total < EXTRA_MIN_TOTAL) continue
             if (box.bounds.top < snapshot.height * 0.10 || box.bounds.bottom > snapshot.height * 0.88) continue
             val above = snapshot.boxes
                 .filter { it.bounds.bottom <= box.bounds.top + 10 && box.bounds.top - it.bounds.bottom < 420 }
@@ -479,6 +481,63 @@ object CashzineRules {
         }
         return result
     }
+
+    private const val EXTRA_MIN_TOTAL = 100
+
+    /**
+     * The Offer page itself carries each daily section (2026-12-09 22:28,
+     * 2026-12-10 user screenshot): the tier row (30 60 90 180 250 with
+     * "Claim" / "Claimed"), then the "Earn Extra Rewards by Watching Shorts"
+     * (or "...by reading") card. Ready tiers are claimed right there; the
+     * shorts section has no "Watch Now" beside its title any more, so the old
+     * entry search found nothing and shorts were never claimed.
+     */
+    private fun sectionAnchor(snapshot: Snapshot, kind: String): TextBox? {
+        val key = if (kind == "shorts") "extrarewardsbywatchingshorts" else "extrarewardsbyreading"
+        return snapshot.boxes.firstOrNull { key in loose(it.text) }
+    }
+
+    /** A ready "Claim" in [kind]'s tier row on the Offer page, leftmost first. */
+    fun offerTierClaim(snapshot: Snapshot, kind: String): Target? {
+        val anchor = sectionAnchor(snapshot, kind) ?: return null
+        return snapshot.boxes
+            .filter {
+                loose(it.text) == "claim" &&
+                    it.bounds.bottom <= anchor.bounds.top &&
+                    anchor.bounds.top - it.bounds.bottom < OFFER_TIER_WINDOW &&
+                    it.bounds.top > snapshot.height * 0.10 &&
+                    it.bounds.bottom < snapshot.height * 0.88
+            }
+            .minByOrNull { it.bounds.left }
+            ?.target("offer_tier_$kind")
+    }
+
+    /** "Today's tasks are complete" in [kind]'s section: nothing left to watch. */
+    fun offerTasksComplete(snapshot: Snapshot, kind: String): Boolean {
+        val anchor = sectionAnchor(snapshot, kind) ?: return false
+        return snapshot.boxes.any {
+            "todaystasksarecomplete" in loose(it.text) &&
+                it.bounds.bottom <= anchor.bounds.top &&
+                anchor.bounds.top - it.bounds.bottom < OFFER_SECTION_WINDOW
+        }
+    }
+
+    /** "Watch Now" of the shorts extra card: the way into Shorts when the title has none. */
+    fun shortsExtraWatchNow(snapshot: Snapshot): Target? {
+        val anchor = sectionAnchor(snapshot, "shorts") ?: return null
+        return snapshot.boxes
+            .filter {
+                loose(it.text) == "watchnow" &&
+                    it.bounds.top >= anchor.bounds.top &&
+                    it.bounds.top - anchor.bounds.bottom < OFFER_TIER_WINDOW &&
+                    it.bounds.bottom < snapshot.height * 0.88
+            }
+            .minByOrNull { it.bounds.top }
+            ?.target("shorts_extra_watch")
+    }
+
+    private const val OFFER_TIER_WINDOW = 450
+    private const val OFFER_SECTION_WINDOW = 700
 
     // ------------------------------------------------------------ Lucky Draw
 
