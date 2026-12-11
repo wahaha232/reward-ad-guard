@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--
       Status notification on Android 13+. Without this the service's
@@ -28,6 +29,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!--
+      2026-12-11: HyperOS killed the guard when the camera opened and Android
+      never rebound the accessibility service. Only granted by the user over
+      adb (pm grant ... WRITE_SECURE_SETTINGS); A11yWatchdog then switches the
+      guard's own entry off and on when the switch is ON but nothing is bound.
+      It never enables a service the user switched off.
+    -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <!--
       Permission policy (kept deliberately minimal, see DEVELOPMENT_REPORT.md):
@@ -106,6 +117,10 @@
 
         <receiver
             android:name=".collector.ScheduleAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".service.A11yWatchdogReceiver"
             android:exported="false" />
 
         <receiver

@@ -27,7 +27,9 @@ enum class ServiceHealth {
  *
  * The app never enables itself: an accessibility service can only be switched on
  * by the user, on purpose, in the system UI. These helpers open the right screen
- * and only *read* the current state.
+ * and only *read* the current state. (The one exception, [A11yWatchdog], only
+ * switches the guard off and on again while the user's switch is already ON
+ * and the system killed the service, and only with an adb-granted permission.)
  */
 object ServiceAccess {
 

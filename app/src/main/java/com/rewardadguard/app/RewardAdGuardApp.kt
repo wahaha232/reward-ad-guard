@@ -93,6 +93,13 @@ class RewardAdGuardApp : Application() {
         Container.install(this)
         MonitoringState.markStart()
 
+        // Any process start (an alarm, the user opening the app) re-arms the
+        // check that rebinds a service the system killed (2026-12-11).
+        com.rewardadguard.app.service.A11yWatchdog.schedule(
+            this,
+            com.rewardadguard.app.service.A11yWatchdog.FIRST_CHECK_MILLIS
+        )
+
         // Keep the in-memory snapshot in sync with the persisted state so the UI
         // is correct even when the accessibility service is not running yet
         // (for example directly after a reboot).

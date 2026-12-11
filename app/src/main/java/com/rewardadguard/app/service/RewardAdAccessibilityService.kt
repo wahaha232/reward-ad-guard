@@ -391,6 +391,8 @@ class RewardAdAccessibilityService : AccessibilityService() {
         runCatching { com.rewardadguard.app.collector.RewardReminders.reschedule(this) }
             .onFailure { Log.w(TAG, "reminder alarm not set", it) }
         scheduledRunner.kick()
+        A11yWatchdog.clearNotice(this)
+        A11yWatchdog.schedule(this)
         logger.log(
             eventType = EventType.SERVICE_CONNECTED,
             sessionId = NO_SESSION,
