@@ -2756,12 +2756,35 @@ class CollectorEngine(
         )
         actor.tap(entry.centerX, (entry.centerY - LOTTERY_ENTRY_OFFSET_PX).coerceAtLeast(0))
         taps++
-        delay(2_000L)
-        snapshot = readPlain("lottery_open")
-        repeat(2) { index ->
-            if (LineWalkRules.lotterySheet(snapshot) != null) return snapshot
-            delay(3_000L)
-            snapshot = readPlain("lottery_open_retry${index + 1}")
+        // LINE 散步趣 1.21.0 (2026-12-14): the sheet now loads slowly, often
+        // behind 「載入中…」 and an entry interstitial (Meta, Ad 1/2 + 2/2).
+        // The old ~9 s wait called the lottery lost on every run. Wait for
+        // the sheet, never cancel the loading dialog, and sit out the ad.
+        val started = activeNow()
+        var entryAds = 0
+        var index = 0
+        while (awaitRunning() && activeNow() - started < LOTTERY_OPEN_WAIT_MILLIS) {
+            delay(2_000L)
+            snapshot = readPlain(if (index == 0) "lottery_open" else "lottery_open_retry$index")
+            index++
+            if (LineWalkRules.lotterySheet(snapshot) != null) {
+                if (index > 1 || entryAds > 0) {
+                    recorder.event(
+                        "lottery_open_late",
+                        fields = mapOf("waitedMillis" to activeNow() - started, "entryAds" to entryAds)
+                    )
+                }
+                return snapshot
+            }
+            if (LineWalkRules.isLoadingDialog(snapshot)) continue
+            val adOnScreen = CollectorRules.looksLikeAd(snapshot, profile) ||
+                (isWrongPackage(snapshot) && RemoteAdHost.isHostPackage(snapshot.foregroundPackage.orEmpty()))
+            if (adOnScreen && entryAds < MAX_LOTTERY_ENTRY_ADS) {
+                entryAds++
+                recorder.event("lottery_entry_ad", fields = mapOf("count" to entryAds))
+                publish("抽抽樂：先看完入口廣告")
+                handleAd(assumeAd = true, label = "lottery_entry")
+            }
         }
         return snapshot.takeIf { LineWalkRules.lotterySheet(it) != null }
     }
@@ -4801,6 +4824,9 @@ class CollectorEngine(
         private const val LOTTERY_RESULT_TIMEOUT_MILLIS = 240_000L
         private const val LOTTERY_SHEET_STUCK_MILLIS = 20_000L
         private const val LOTTERY_ENTRY_OFFSET_PX = 70
+        /** LINE 散步趣 1.21.0 opens the 抽抽樂 sheet slowly, sometimes after an ad. */
+        private const val LOTTERY_OPEN_WAIT_MILLIS = 60_000L
+        private const val MAX_LOTTERY_ENTRY_ADS = 2
         private const val DRY_RUN_SETTLE_ATTEMPTS = 5
         private const val DRY_RUN_SETTLE_WAIT_MILLIS = 2_000L
         private val LOTTERY_ORDER = listOf("big", "free", "normal")

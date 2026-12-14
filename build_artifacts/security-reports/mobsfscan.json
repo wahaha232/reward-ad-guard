@@ -1,0 +1,1036 @@
+{
+  "errors": [
+    {
+      "code": 3,
+      "level": "warn",
+      "message": "Syntax error at line app/src/test/java/com/rewardadguard/app/ui/StringResourceTest.kt:103:\n `\"\"` was unexpected",
+      "path": "app/src/test/java/com/rewardadguard/app/ui/StringResourceTest.kt",
+      "spans": [
+        {
+          "end": {
+            "col": 48,
+            "line": 103,
+            "offset": 2
+          },
+          "file": "app/src/test/java/com/rewardadguard/app/ui/StringResourceTest.kt",
+          "start": {
+            "col": 46,
+            "line": 103,
+            "offset": 0
+          }
+        }
+      ],
+      "type": [
+        "PartialParsing",
+        [
+          {
+            "end": {
+              "col": 48,
+              "line": 103,
+              "offset": 2
+            },
+            "path": "app/src/test/java/com/rewardadguard/app/ui/StringResourceTest.kt",
+            "start": {
+              "col": 46,
+              "line": 103,
+              "offset": 0
+            }
+          }
+        ]
+      ]
+    }
+  ],
+  "mobsfscan_version": "1.2.0",
+  "results": {
+    "android_certificate_pinning": {
+      "metadata": {
+        "cwe": "CWE-295: Improper Certificate Validation",
+        "description": "This app does not use a TLS/SSL certificate or public key pinning in code to detect or prevent MITM attacks in secure communication channel. Please verify if pinning is enabled in `network_security_config.xml`.",
+        "masvs": "MSTG-NETWORK-4",
+        "owasp-mobile": "M3: Insecure Communication",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05g-Testing-Network-Communication.md#testing-custom-certificate-stores-and-certificate-pinning-mstg-network-4",
+        "severity": "INFO"
+      }
+    },
+    "android_certificate_transparency": {
+      "metadata": {
+        "cwe": "CWE-295: Improper Certificate Validation",
+        "description": "This app does not enforce TLS Certificate Transparency that helps to detect SSL certificates that have been mistakenly issued by a certificate authority or maliciously acquired from an otherwise unimpeachable certificate authority.",
+        "masvs": "MSTG-NETWORK-4",
+        "owasp-mobile": "M3: Insecure Communication",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05g-Testing-Network-Communication.md#testing-custom-certificate-stores-and-certificate-pinning-mstg-network-4",
+        "severity": "INFO"
+      }
+    },
+    "android_detect_tapjacking": {
+      "metadata": {
+        "cwe": "CWE-200: Information Exposure",
+        "description": "This app does not have capabilities to prevent tapjacking attacks. An attacker can hijack the user's taps and tricks him into performing some critical operations that he did not intend to.",
+        "masvs": "MSTG-PLATFORM-9",
+        "owasp-mobile": "M1: Improper Platform Usage",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05h-Testing-Platform-Interaction.md#testing-for-overlay-attacks-mstg-platform-9",
+        "severity": "INFO"
+      }
+    },
+    "android_kotlin_logging": {
+      "files": [
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            156,
+            156
+          ],
+          "match_position": [
+            13,
+            74
+          ],
+          "match_string": "            Log.w(TAG, \"not a debug build; refusing to run test command\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            168,
+            168
+          ],
+          "match_position": [
+            9,
+            92
+          ],
+          "match_string": "        Log.i(TAG, \"test command=$command package=${intent.getStringExtra(EXTRA_PACKAGE)}\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            178,
+            178
+          ],
+          "match_position": [
+            13,
+            79
+          ],
+          "match_string": "            Log.i(TAG, \"RESULT OK: REMINDER_POSTED ${keys.joinToString(\",\")}\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            186,
+            186
+          ],
+          "match_position": [
+            13,
+            54
+          ],
+          "match_string": "            Log.i(TAG, \"RESULT OK: RESUME_REQUESTED\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            192,
+            192
+          ],
+          "match_position": [
+            13,
+            52
+          ],
+          "match_string": "            Log.i(TAG, \"RESULT OK: STOP_REQUESTED\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            210,
+            210
+          ],
+          "match_position": [
+            17,
+            64
+          ],
+          "match_string": "                Log.e(TAG, \"test command '$command' failed\", t)"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            221,
+            221
+          ],
+          "match_position": [
+            9,
+            38
+          ],
+          "match_string": "        Log.i(TAG, \"RESULT $outcome\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            430,
+            434
+          ],
+          "match_position": [
+            13,
+            14
+          ],
+          "match_string": "            Log.i(\n                TAG,\n                \"RESULT FAILED: accessibility service is not bound, so the screen cannot be read. \" +\n                    \"Check dump_state (serviceConnected).\"\n            )"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            451,
+            455
+          ],
+          "match_position": [
+            13,
+            14
+          ],
+          "match_string": "            Log.i(\n                TAG,\n                \"cashzine options steps=${com.rewardadguard.app.collector.CashzineRunOptions.steps} \" +\n                    \"readingMaxMillis=${com.rewardadguard.app.collector.CashzineRunOptions.readingMaxMillis}\"\n            )"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            476,
+            476
+          ],
+          "match_position": [
+            13,
+            42
+          ],
+          "match_string": "            Log.i(TAG, \"RESULT $outcome\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            508,
+            508
+          ],
+          "match_position": [
+            13,
+            83
+          ],
+          "match_string": "            Log.i(TAG, \"RUN start app=${profile.key} dryRun=$dryRun limit=$limit\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            520,
+            526
+          ],
+          "match_position": [
+            13,
+            14
+          ],
+          "match_string": "            Log.i(\n                TAG,\n                \"RUN end app=${outcome.app} reason=${outcome.endReason} \" +\n                    \"rewards=${outcome.rewards} ads=${outcome.ads} taps=${outcome.taps} \" +\n                    \"timeouts=${outcome.timeouts} redirects=${outcome.redirects} \" +\n                    \"errors=${outcome.errors} dir=${outcome.runDir}\"\n            )"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            549,
+            555
+          ],
+          "match_position": [
+            13,
+            14
+          ],
+          "match_string": "            Log.i(\n                TAG,\n                \"SNAPSHOT size=${snapshot.width}x${snapshot.height} \" +\n                    \"package=${snapshot.foregroundPackage ?: \"-\"} boxes=${snapshot.boxes.size} \" +\n                    \"node=${snapshot.nodeCount()} ocr=${snapshot.ocrCount()} \" +\n                    \"ocrMillis=${snapshot.ocrMillis} ocrError=${snapshot.ocrError ?: \"-\"}\"\n            )"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            557,
+            561
+          ],
+          "match_position": [
+            17,
+            18
+          ],
+          "match_string": "                Log.i(\n                    TAG,\n                    \"BOX source=${box.source.name} bounds=${box.bounds} \" +\n                        \"text=${box.text.replace('\\n', ' ')}\"\n                )"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            563,
+            563
+          ],
+          "match_position": [
+            44,
+            78
+          ],
+          "match_string": "            for (box in snapshot.disabled) Log.i(TAG, \"DISABLED bounds=$box\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            597,
+            597
+          ],
+          "match_position": [
+            25,
+            104
+          ],
+          "match_string": "                        Log.i(TAG, \"CORNER region=${best.regionIndex} bounds=${best.region} best=none\")"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            599,
+            604
+          ],
+          "match_position": [
+            25,
+            26
+          ],
+          "match_string": "                        Log.i(\n                            TAG,\n                            \"CORNER region=${best.regionIndex} bounds=${best.region} \" +\n                                \"kind=${hit.kind} score=${formatScore(hit.score)} \" +\n                                \"at=${hit.bounds} center=(${hit.bounds.centerX},${hit.bounds.centerY})\"\n                        )"
+        },
+        {
+          "file_path": "app/src/debug/java/com/rewardadguard/app/debug/DebugTestActivity.kt",
+          "match_lines": [
+            609,
+            613
+          ],
+          "match_position": [
+            21,
+            22
+          ],
+          "match_string": "                    Log.i(\n                        TAG,\n                        \"CORNER HIT kind=${hit.kind} region=${hit.regionIndex} \" +\n                            \"score=${formatScore(hit.score)} bounds=${hit.bounds}\"\n                    )"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/collector/CollectorScheduler.kt",
+          "match_lines": [
+            160,
+            160
+          ],
+          "match_position": [
+            23,
+            54
+          ],
+          "match_string": "        }.onFailure { Log.w(TAG, \"alarm not set\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/collector/RewardReminders.kt",
+          "match_lines": [
+            122,
+            122
+          ],
+          "match_position": [
+            23,
+            63
+          ],
+          "match_string": "        }.onFailure { Log.w(TAG, \"reminder alarm not set\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/collector/RewardReminders.kt",
+          "match_lines": [
+            156,
+            156
+          ],
+          "match_position": [
+            23,
+            69
+          ],
+          "match_string": "        }.onFailure { Log.w(TAG, \"cashzine lucky alarm not set\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/collector/ScheduledRunner.kt",
+          "match_lines": [
+            57,
+            57
+          ],
+          "match_position": [
+            17,
+            59
+          ],
+          "match_string": "                Log.w(TAG, \"scheduled run loop failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/collector/TelegramReporter.kt",
+          "match_lines": [
+            177,
+            177
+          ],
+          "match_position": [
+            62,
+            115
+          ],
+          "match_string": "                runCatching { sendPending(app) }.onFailure { Log.w(TAG, \"send failed: ${it.javaClass.simpleName}\") }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/collector/TelegramReporter.kt",
+          "match_lines": [
+            353,
+            353
+          ],
+          "match_position": [
+            13,
+            75
+          ],
+          "match_string": "            Log.w(TAG, \"sendDocument failed: ${describe(code, response)}\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/collector/TelegramReporter.kt",
+          "match_lines": [
+            362,
+            362
+          ],
+          "match_position": [
+            26,
+            79
+          ],
+          "match_string": "        if (code != 200) Log.w(TAG, \"pin failed: ${describe(code, response)}\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/detector/PackageClassifier.kt",
+          "match_lines": [
+            77,
+            77
+          ],
+          "match_position": [
+            9,
+            59
+          ],
+          "match_string": "        Log.w(TAG, \"isBrowser failed for $packageName\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/detector/PackageClassifier.kt",
+          "match_lines": [
+            89,
+            89
+          ],
+          "match_position": [
+            9,
+            56
+          ],
+          "match_string": "        Log.w(TAG, \"isGame failed for $packageName\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/guard/BrowserSinkActivity.kt",
+          "match_lines": [
+            30,
+            30
+          ],
+          "match_position": [
+            52,
+            90
+          ],
+          "match_string": "        runCatching { handle(intent) }.onFailure { Log.w(TAG, \"link handling failed\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/guard/BrowserSinkActivity.kt",
+          "match_lines": [
+            94,
+            94
+          ],
+          "match_position": [
+            26,
+            69
+          ],
+          "match_string": "            .onFailure { Log.w(TAG, \"forward to $target failed\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/AppManager.kt",
+          "match_lines": [
+            46,
+            46
+          ],
+          "match_position": [
+            13,
+            49
+          ],
+          "match_string": "            Log.e(TAG, \"launcherApps failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/AppManager.kt",
+          "match_lines": [
+            56,
+            56
+          ],
+          "match_position": [
+            9,
+            71
+          ],
+          "match_string": "        Log.w(TAG, \"appLabel fallback for $packageName: ${t.message}\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/AppManager.kt",
+          "match_lines": [
+            64,
+            64
+          ],
+          "match_position": [
+            9,
+            74
+          ],
+          "match_string": "        Log.w(TAG, \"isSystemApp fallback for $packageName: ${t.message}\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/AppManager.kt",
+          "match_lines": [
+            75,
+            75
+          ],
+          "match_position": [
+            9,
+            72
+          ],
+          "match_string": "        Log.w(TAG, \"isRealApp fallback for $packageName: ${t.message}\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/AppManager.kt",
+          "match_lines": [
+            106,
+            106
+          ],
+          "match_position": [
+            13,
+            80
+          ],
+          "match_string": "            Log.w(TAG, \"isInputMethod fallback for $packageName: ${t.message}\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventFileMirror.kt",
+          "match_lines": [
+            48,
+            48
+          ],
+          "match_position": [
+            13,
+            49
+          ],
+          "match_string": "            Log.w(TAG, \"mirror write failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            68,
+            68
+          ],
+          "match_position": [
+            21,
+            81
+          ],
+          "match_string": "                    Log.e(TAG, \"Failed to persist event ${record.eventType}\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            125,
+            125
+          ],
+          "match_position": [
+            13,
+            92
+          ],
+          "match_string": "            Log.w(TAG, \"Event queue full, dropped ${eventType.name}; total dropped=$total\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            133,
+            133
+          ],
+          "match_position": [
+            13,
+            50
+          ],
+          "match_string": "            Log.e(TAG, \"recentEvents failed\", it)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            156,
+            156
+          ],
+          "match_position": [
+            13,
+            50
+          ],
+          "match_string": "            Log.e(TAG, \"searchEvents failed\", it)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            167,
+            167
+          ],
+          "match_position": [
+            27,
+            60
+          ],
+          "match_string": "            }.onFailure { Log.e(TAG, \"clearAll failed\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            187,
+            187
+          ],
+          "match_position": [
+            13,
+            47
+          ],
+          "match_string": "            Log.e(TAG, \"statsToday failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            214,
+            214
+          ],
+          "match_position": [
+            13,
+            48
+          ],
+          "match_string": "            Log.e(TAG, \"statsPerApp failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            221,
+            221
+          ],
+          "match_position": [
+            13,
+            52
+          ],
+          "match_string": "            Log.e(TAG, \"recentSessions failed\", it)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/EventLogger.kt",
+          "match_lines": [
+            232,
+            232
+          ],
+          "match_position": [
+            27,
+            66
+          ],
+          "match_string": "            }.onFailure { Log.e(TAG, \"persistSession failed\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/RewardAppStore.kt",
+          "match_lines": [
+            134,
+            134
+          ],
+          "match_position": [
+            13,
+            63
+          ],
+          "match_string": "            Log.e(TAG, \"Failed to persist reward app list\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/RewardAppStore.kt",
+          "match_lines": [
+            150,
+            150
+          ],
+          "match_position": [
+            9,
+            56
+          ],
+          "match_string": "        Log.e(TAG, \"Failed to load reward app list\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/RewardAppsRepository.kt",
+          "match_lines": [
+            93,
+            93
+          ],
+          "match_position": [
+            13,
+            47
+          ],
+          "match_string": "            Log.e(TAG, \"candidates failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/RewardAppsRepository.kt",
+          "match_lines": [
+            133,
+            133
+          ],
+          "match_position": [
+            13,
+            75
+          ],
+          "match_string": "            Log.w(TAG, \"Refusing to add the guard itself as a reward app\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/RewardAppsRepository.kt",
+          "match_lines": [
+            137,
+            137
+          ],
+          "match_position": [
+            13,
+            95
+          ],
+          "match_string": "            Log.w(TAG, \"Refusing to add infrastructure package as a reward app: $packageName\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/manager/RewardAppsRepository.kt",
+          "match_lines": [
+            165,
+            165
+          ],
+          "match_position": [
+            13,
+            64
+          ],
+          "match_string": "            Log.w(TAG, \"Purging invalid reward app entry: $it\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/A11yWatchdog.kt",
+          "match_lines": [
+            124,
+            124
+          ],
+          "match_position": [
+            23,
+            63
+          ],
+          "match_string": "        }.onFailure { Log.w(TAG, \"watchdog alarm not set\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/A11yWatchdog.kt",
+          "match_lines": [
+            199,
+            199
+          ],
+          "match_position": [
+            9,
+            39
+          ],
+          "match_string": "        Log.w(TAG, \"$result $message\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/A11yWatchdog.kt",
+          "match_lines": [
+            255,
+            255
+          ],
+          "match_position": [
+            17,
+            57
+          ],
+          "match_string": "                Log.w(\"A11yWatchdog\", \"check failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/LogExportReceiver.kt",
+          "match_lines": [
+            22,
+            22
+          ],
+          "match_position": [
+            13,
+            56
+          ],
+          "match_string": "            Log.w(TAG, \"cancel notification failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/LogExportReceiver.kt",
+          "match_lines": [
+            29,
+            29
+          ],
+          "match_position": [
+            26,
+            72
+          ],
+          "match_string": "            .onFailure { Log.e(TAG, \"Unable to open export screen\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            248,
+            248
+          ],
+          "match_position": [
+            13,
+            55
+          ],
+          "match_string": "            Log.e(TAG, \"onServiceConnected failed\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            317,
+            317
+          ],
+          "match_position": [
+            42,
+            89
+          ],
+          "match_string": "                            .onFailure { Log.w(TAG, \"paused foreground seed failed\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            336,
+            336
+          ],
+          "match_position": [
+            17,
+            73
+          ],
+          "match_string": "                Log.w(TAG, \"settings bootstrap fallback to defaults\", t)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            390,
+            390
+          ],
+          "match_position": [
+            26,
+            66
+          ],
+          "match_string": "            .onFailure { Log.w(TAG, \"schedule alarm not set\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            392,
+            392
+          ],
+          "match_position": [
+            26,
+            66
+          ],
+          "match_string": "            .onFailure { Log.w(TAG, \"reminder alarm not set\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            439,
+            439
+          ],
+          "match_position": [
+            13,
+            69
+          ],
+          "match_string": "            Log.i(TAG, \"simulateForeground($packageName) delivered\")"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            468,
+            468
+          ],
+          "match_position": [
+            34,
+            85
+          ],
+          "match_string": "                    .onFailure { Log.w(TAG, \"paused foreground tracking failed\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            583,
+            583
+          ],
+          "match_position": [
+            44,
+            88
+          ],
+          "match_string": "            runCatching(block).onFailure { Log.w(TAG, \"teardown step $name failed\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            1915,
+            1915
+          ],
+          "match_position": [
+            26,
+            65
+          ],
+          "match_string": "            .onFailure { Log.w(TAG, \"setServiceInfo failed\", it) }"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            2026,
+            2026
+          ],
+          "match_position": [
+            9,
+            47
+          ],
+          "match_string": "        Log.e(TAG, \"$module: $message\", error)"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            2091,
+            2091
+          ],
+          "match_position": [
+            27,
+            91
+          ],
+          "match_string": "            }.onFailure { Log.w(TAG, \"startForeground failed; falling back to notify\", it) }.isSuccess"
+        },
+        {
+          "file_path": "app/src/main/java/com/rewardadguard/app/service/RewardAdAccessibilityService.kt",
+          "match_lines": [
+            2096,
+            2096
+          ],
+          "match_position": [
+            13,
+            61
+          ],
+          "match_string": "            Log.w(TAG, \"status notification unavailable\", t)"
+        }
+      ],
+      "metadata": {
+        "cwe": "CWE-532: Insertion of Sensitive Information into Log File",
+        "description": "The App logs information. Sensitive information should never be logged.",
+        "masvs": "MSTG-STORAGE-3",
+        "owasp-mobile": "M1: Improper Platform Usage",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05d-Testing-Data-Storage.md#logs",
+        "severity": "INFO"
+      }
+    },
+    "android_logging": {
+      "files": [
+        {
+          "file_path": "TOOLS/screen_off/ScreenOff.java",
+          "match_lines": [
+            43,
+            43
+          ],
+          "match_position": [
+            9,
+            67
+          ],
+          "match_string": "        System.out.println(\"OK \" + args[0] + \" displays=\" + done);"
+        },
+        {
+          "file_path": "TOOLS/screen_off/ScreenOff.java",
+          "match_lines": [
+            87,
+            87
+          ],
+          "match_position": [
+            13,
+            56
+          ],
+          "match_string": "            System.err.println(\"DisplayControl: \" + t);"
+        },
+        {
+          "file_path": "TOOLS/screen_off/ScreenOff.java",
+          "match_lines": [
+            103,
+            103
+          ],
+          "match_position": [
+            13,
+            76
+          ],
+          "match_string": "            System.err.println(\"SurfaceControl.setDisplayPowerMode: \" + t);"
+        },
+        {
+          "file_path": "TOOLS/screen_off/ScreenOff.java",
+          "match_lines": [
+            109,
+            109
+          ],
+          "match_position": [
+            13,
+            76
+          ],
+          "match_string": "            System.err.println(\"DisplayControl.setDisplayPowerMode: \" + t);"
+        }
+      ],
+      "metadata": {
+        "cwe": "CWE-532: Insertion of Sensitive Information into Log File",
+        "description": "The App logs information. Please ensure that sensitive information is never logged.",
+        "masvs": "MSTG-STORAGE-3",
+        "owasp-mobile": "M1: Improper Platform Usage",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05d-Testing-Data-Storage.md#logs",
+        "severity": "INFO"
+      }
+    },
+    "android_manifest_missing_explicit_allow_backup": {
+      "files": [
+        {
+          "file_path": "app/src/debug/AndroidManifest.xml",
+          "match_lines": [
+            1,
+            1
+          ],
+          "match_position": [
+            1,
+            1
+          ],
+          "match_string": "android:allowBackup not set"
+        }
+      ],
+      "metadata": {
+        "cwe": "cwe-921",
+        "description": "The flag [android:allowBackup] should be set to false. By default it is set to true and allows anyone to backup your application data via adb. It allows users who have enabled USB debugging to copy application data off of the device.",
+        "masvs": "storage-8",
+        "owasp-mobile": "m1",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05d-Testing-Data-Storage.md#static-analysis-7",
+        "severity": "WARNING"
+      }
+    },
+    "android_prevent_screenshot": {
+      "metadata": {
+        "cwe": "CWE-200: Information Exposure",
+        "description": "This app does not have capabilities to prevent against Screenshots from Recent Task History/ Now On Tap etc.",
+        "masvs": "MSTG-STORAGE-9",
+        "owasp-mobile": "M2: Insecure Data Storage",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05d-Testing-Data-Storage.md#finding-sensitive-information-in-auto-generated-screenshots-mstg-storage-9",
+        "severity": "INFO"
+      }
+    },
+    "android_root_detection": {
+      "metadata": {
+        "cwe": "CWE-919: Weaknesses in Mobile Applications",
+        "description": "This app does not have root detection capabilities. Running a sensitive application on a rooted device questions the device integrity and affects users data.",
+        "masvs": "MSTG-RESILIENCE-1",
+        "owasp-mobile": "M8: Code Tampering",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05j-Testing-Resiliency-Against-Reverse-Engineering.md#testing-root-detection-mstg-resilience-1",
+        "severity": "INFO"
+      }
+    },
+    "android_safetynet": {
+      "metadata": {
+        "cwe": "CWE-353: Missing Support for Integrity Check",
+        "description": "This app does not uses SafetyNet Attestation API that provides cryptographically-signed attestation, assessing the device's integrity. This check helps to ensure that the servers are interacting with the genuine app running on a genuine Android device.",
+        "masvs": "MSTG-RESILIENCE-1",
+        "owasp-mobile": "M8: Code Tampering",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05j-Testing-Resiliency-Against-Reverse-Engineering.md#testing-root-detection-mstg-resilience-1",
+        "severity": "INFO"
+      }
+    },
+    "android_safetynet_api": {
+      "metadata": {
+        "cwe": "CWE-353: Missing Support for Integrity Check",
+        "description": "This app does not uses SafetyNet Attestation API that provides cryptographically-signed attestation, assessing the device's integrity. This check helps to ensure that the servers are interacting with the genuine app running on a genuine Android device. ",
+        "masvs": "MSTG-RESILIENCE-1",
+        "owasp-mobile": "M8: Code Tampering",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05j-Testing-Resiliency-Against-Reverse-Engineering.md#testing-root-detection-mstg-resilience-1",
+        "severity": "INFO"
+      }
+    },
+    "android_ssl_pinning": {
+      "metadata": {
+        "cwe": "CWE-295: Improper Certificate Validation",
+        "description": "This app does not use TLS/SSL certificate or public key pinning to detect or prevent MITM attacks in secure communication channel.",
+        "masvs": "MSTG-NETWORK-4",
+        "owasp-mobile": "M3: Insecure Communication",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05g-Testing-Network-Communication.md#testing-custom-certificate-stores-and-certificate-pinning-mstg-network-4",
+        "severity": "INFO"
+      }
+    },
+    "android_tapjacking": {
+      "metadata": {
+        "cwe": "CWE-200: Information Exposure",
+        "description": "This app does not have capabilities to prevent tapjacking attacks.",
+        "masvs": "MSTG-PLATFORM-9",
+        "owasp-mobile": "M1: Improper Platform Usage",
+        "reference": "https://github.com/MobSF/owasp-mstg/blob/master/Document/0x05h-Testing-Platform-Interaction.md#testing-for-overlay-attacks-mstg-platform-9",
+        "severity": "INFO"
+      }
+    }
+  }
+}
