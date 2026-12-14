@@ -2764,6 +2764,7 @@ class CollectorEngine(
         var lastTap = started
         var entryAds = 0
         var retaps = 0
+        var sheetTextsLogged = false
         var index = 0
         while (awaitRunning() && activeNow() - started < LOTTERY_OPEN_WAIT_MILLIS) {
             delay(2_000L)
@@ -2799,9 +2800,20 @@ class CollectorEngine(
                         "lottery_open_retap",
                         fields = mapOf("count" to retaps, "x" to homeEntry.centerX, "y" to y)
                     )
+                    recordScreenTexts("lottery_retap_screen", snapshot)
                     actor.tap(homeEntry.centerX, y)
                     taps++
                     lastTap = activeNow()
+                }
+                continue
+            }
+            // The sheet's own labels are on screen but it was not recognised:
+            // never treat it (or the native ad inside it) as an entry ad, and
+            // keep its text so the rule can be fixed from the log.
+            if (!isWrongPackage(snapshot) && LineWalkRules.hasLotterySheetMarkers(snapshot)) {
+                if (!sheetTextsLogged) {
+                    sheetTextsLogged = true
+                    recordScreenTexts("lottery_sheet_unrecognised", snapshot)
                 }
                 continue
             }
@@ -2814,7 +2826,20 @@ class CollectorEngine(
                 handleAd(assumeAd = true, label = "lottery_entry")
             }
         }
-        return snapshot.takeIf { LineWalkRules.lotterySheet(it) != null }
+        val sheet = snapshot.takeIf { LineWalkRules.lotterySheet(it) != null }
+        if (sheet == null) recordScreenTexts("lottery_open_failed_screen", snapshot)
+        return sheet
+    }
+
+    /** OCR/node text with positions, for diagnosing a screen a rule missed. */
+    private fun recordScreenTexts(action: String, snapshot: Snapshot) {
+        val texts = snapshot.boxes
+            .take(SCREEN_TEXT_MAX_BOXES)
+            .joinToString(" | ") { "${it.text.replace('\n', ' ')}@${it.bounds.centerX},${it.bounds.centerY}" }
+        recorder.event(
+            action,
+            fields = mapOf("height" to snapshot.height, "width" to snapshot.width, "texts" to texts)
+        )
     }
 
     /**
@@ -4858,6 +4883,7 @@ class CollectorEngine(
         /** Home page still showing this long after a tap: the tap was lost, tap again. */
         private const val LOTTERY_RETAP_AFTER_MILLIS = 15_000L
         private const val MAX_LOTTERY_RETAPS = 2
+        private const val SCREEN_TEXT_MAX_BOXES = 60
         private const val DRY_RUN_SETTLE_ATTEMPTS = 5
         private const val DRY_RUN_SETTLE_WAIT_MILLIS = 2_000L
         private val LOTTERY_ORDER = listOf("big", "free", "normal")

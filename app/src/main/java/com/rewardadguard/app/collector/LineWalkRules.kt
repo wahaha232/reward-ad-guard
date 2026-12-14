@@ -202,15 +202,16 @@ object LineWalkRules {
      * counts. The BIG button is the left ticket button, the normal one right.
      */
     fun lotterySheet(snapshot: Snapshot): LotterySheet? {
+        // LINE 散步趣 1.21.0 (2026-12-14): the sheet opened but was never
+        // recognised, so the title may now be read with extra glyphs and the
+        // buttons split ("50張" / "抽1次"). Accept the title anywhere in the
+        // top quarter and any of the sheet's own labels as proof.
         val title = snapshot.boxes.any {
-            TextMatch.normalizeLoose(it.text) == "抽抽樂" &&
-                (it.bounds.top + it.bounds.bottom) / 2 < snapshot.height * 0.2
-        }
-        val controls = snapshot.boxes.any {
             val value = TextMatch.normalizeLoose(it.text)
-            value.endsWith("抽1次") || value.startsWith("回復還需")
+            value.contains("抽抽樂") && value.length <= LOTTERY_TITLE_MAX_LEN &&
+                (it.bounds.top + it.bounds.bottom) / 2 < snapshot.height * 0.25
         }
-        if (!title || !controls) return null
+        if (!title || !hasLotterySheetMarkers(snapshot)) return null
 
         var big: TextBox? = null
         var free: TextBox? = null
@@ -359,6 +360,7 @@ object LineWalkRules {
     }
 
     private const val SKIP_MAX_LEN = 8
+    private const val LOTTERY_TITLE_MAX_LEN = 6
 
     /**
      * "50 枚金幣中獎囉！": OCR has read 枚 as 校 and can read 獎 as 奬 or the
@@ -472,7 +474,18 @@ object LineWalkRules {
 
     private val NOT_ENOUGH_TICKETS = listOf("票券不足", "抽獎券不足", "代幣不足", "點數不足", "無法抽獎")
 
+    /** Labels found only on the open 抽抽樂 sheet, never on the home page. */
+    fun hasLotterySheetMarkers(snapshot: Snapshot): Boolean = snapshot.boxes.any {
+        val value = TextMatch.normalizeLoose(it.text)
+        value.endsWith("抽1次") || value.startsWith("回復還需") ||
+            value.contains("免費抽") || value.contains("查看獎項") ||
+            value.contains("獎項一覽")
+    }
+
     fun lotteryEntry(snapshot: Snapshot): Target? {
+        // The open sheet has "抽抽樂" printed on its prize boxes; that is not
+        // the home page's entry (2026-12-14 16:13 re-tapped the BIG box).
+        if (hasLotterySheetMarkers(snapshot)) return null
         val box = snapshot.boxes.firstOrNull {
             TextMatch.normalizeLoose(it.text) == "抽抽樂" &&
                 (it.bounds.top + it.bounds.bottom) / 2 < snapshot.height * 0.8
