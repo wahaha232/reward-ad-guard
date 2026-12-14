@@ -1,6 +1,7 @@
 package com.rewardadguard.app.service
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 import androidx.core.app.NotificationCompat
 import com.rewardadguard.app.RewardAdGuardApp
 import com.rewardadguard.app.data.EventType
@@ -34,6 +36,13 @@ import com.rewardadguard.app.manager.EventLogger
  * (`adb shell pm grant com.rewardadguard.app android.permission.WRITE_SECURE_SETTINGS`),
  * the guard switches its own entry off and on, which is what the user would do
  * by hand; without the grant it posts a notification that opens the settings.
+ *
+ * 2026-12-14: it also rebinds the user's Auto Scroll app ([PARTNERS]) the same
+ * way, and Auto Scroll's own watchdog rebinds the guard. An app that was force
+ * stopped loses its alarms too and cannot bring itself back; the other one can.
+ * Only partners whose switch is ON but that the system has not bound are
+ * touched, and only the entries removed are put back (never a full overwrite,
+ * so the two watchdogs cannot undo each other's work).
  *
  * It never turns the service on when the user switched it off.
  */
@@ -62,12 +71,38 @@ object A11yWatchdog {
         else -> Action.NOTIFY
     }
 
+    /** Another of the user's accessibility apps, in full and short form. */
+    data class Svc(val full: String, val short: String)
+
+    /** Healed together with the guard (and they heal the guard). */
+    val PARTNERS = listOf(
+        Svc("com.eddie.autoscroll/com.eddie.autoscroll.AutoScrollService", "com.eddie.autoscroll/.AutoScrollService")
+    )
+
+    private fun entries(raw: String?): List<String> =
+        raw.orEmpty().split(':').map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun matches(entry: String, s: Svc) = entry.equals(s.full, true) || entry.equals(s.short, true)
+
+    fun isListed(raw: String?, s: Svc): Boolean = entries(raw).any { matches(it, s) }
+
     /** [raw] (the colon list of enabled services) without [component] in either form. */
     fun withoutComponent(raw: String?, component: String, shortComponent: String): String =
-        raw.orEmpty().split(':')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.equals(component, true) && !it.equals(shortComponent, true) }
-            .joinToString(":")
+        without(raw, listOf(Svc(component, shortComponent)))
+
+    fun without(raw: String?, remove: Collection<Svc>): String =
+        entries(raw).filter { e -> remove.none { matches(e, it) } }.joinToString(":")
+
+    /** [raw] plus those of [add] that are missing; everything else kept as is. */
+    fun withAdded(raw: String?, add: Collection<Svc>): String {
+        val list = entries(raw).toMutableList()
+        add.filter { s -> list.none { matches(it, s) } }.forEach { list += it.full }
+        return list.joinToString(":")
+    }
+
+    /** Partners whose switch is ON ([raw]) but that are not bound. */
+    fun stalledPartners(raw: String?, partners: Collection<Svc>, bound: (Svc) -> Boolean): List<Svc> =
+        partners.filter { isListed(raw, it) && !bound(it) }
 
     fun canWriteSecureSettings(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
@@ -89,10 +124,30 @@ object A11yWatchdog {
         }.onFailure { Log.w(TAG, "watchdog alarm not set", it) }
     }
 
+    private fun enabledRaw(context: Context): String? = runCatching {
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+    }.getOrNull()
+
+    /**
+     * Partners the system has not bound although their switch is ON. Crashed
+     * services are missing from getEnabledAccessibilityServiceList. When that
+     * list cannot be read, nothing counts as stalled: better not to heal than to
+     * switch a working service off and on.
+     */
+    private fun stalledPartners(context: Context): List<Svc> {
+        val bound = runCatching {
+            context.getSystemService(AccessibilityManager::class.java)
+                ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                ?.mapNotNull { it.resolveInfo?.serviceInfo?.let { si -> "${si.packageName}/${si.name}" } }
+                ?.toSet()
+        }.getOrNull() ?: return emptyList()
+        return stalledPartners(enabledRaw(context), PARTNERS) { it.full in bound }
+    }
+
     /** Blocking; runs off the main thread inside the receiver's goAsync window. */
     internal fun check(context: Context) {
-        if (RewardAdAccessibilityService.instance != null) return
-        if (!ServiceAccess.isServiceEnabled(context)) return
+        val ownStalled = RewardAdAccessibilityService.instance == null && ServiceAccess.isServiceEnabled(context)
+        if (!ownStalled && stalledPartners(context).isEmpty()) return
         // A process just started for this alarm: let the system bind first.
         Thread.sleep(GRACE_MILLIS)
         val action = decide(
@@ -100,33 +155,43 @@ object A11yWatchdog {
             connected = RewardAdAccessibilityService.instance != null,
             canWriteSettings = canWriteSecureSettings(context)
         )
-        when (action) {
-            Action.NONE -> Unit
-            Action.RETOGGLE -> retoggle(context)
-            Action.NOTIFY -> {
-                log(context, "NOTIFY", "enabled but not connected; WRITE_SECURE_SETTINGS not granted")
-                notifyUser(context)
-            }
+        val partners = stalledPartners(context)
+        val ownStuck = action != Action.NONE
+        if (!ownStuck && partners.isEmpty()) return
+        if (canWriteSecureSettings(context)) {
+            val component = ServiceAccess.component(context)
+            val targets = partners +
+                if (ownStuck) listOf(Svc(component.flattenToString(), component.flattenToShortString())) else emptyList()
+            retoggle(context, targets, ownStuck)
+        } else if (ownStuck) {
+            log(context, "NOTIFY", "enabled but not connected; WRITE_SECURE_SETTINGS not granted")
+            notifyUser(context)
         }
     }
 
-    private fun retoggle(context: Context) {
+    private fun retoggle(context: Context, targets: List<Svc>, ownStuck: Boolean) {
         val resolver = context.contentResolver
         val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        val component = ServiceAccess.component(context)
-        val original = Settings.Secure.getString(resolver, key).orEmpty()
-        val without = withoutComponent(original, component.flattenToString(), component.flattenToShortString())
+        val names = targets.joinToString { it.short }
         val result = runCatching {
-            Settings.Secure.putString(resolver, key, without)
+            Settings.Secure.putString(resolver, key, without(Settings.Secure.getString(resolver, key), targets))
             Thread.sleep(TOGGLE_GAP_MILLIS)
-            // Put back exactly what the user had, other services included.
-            Settings.Secure.putString(resolver, key, original)
+            // Put back only what was removed, on top of the current value, so a
+            // partner's watchdog writing at the same time is not undone; check
+            // and add again if the two writes crossed.
+            repeat(3) {
+                val now = Settings.Secure.getString(resolver, key)
+                if (targets.all { isListed(now, it) }) return@runCatching
+                Settings.Secure.putString(resolver, key, withAdded(now, targets))
+                Thread.sleep(300)
+            }
+            if (!targets.all { isListed(Settings.Secure.getString(resolver, key), it) }) error("entries not restored")
         }
         if (result.isSuccess) {
-            log(context, "RETOGGLE", "enabled but not connected (killed by the system); switched off and on")
+            log(context, "RETOGGLE", "enabled but not connected (killed by the system); switched off and on: $names")
         } else {
-            log(context, "RETOGGLE_FAILED", result.exceptionOrNull()?.toString())
-            notifyUser(context)
+            log(context, "RETOGGLE_FAILED", "$names: ${result.exceptionOrNull()}")
+            if (ownStuck) notifyUser(context)
         }
     }
 

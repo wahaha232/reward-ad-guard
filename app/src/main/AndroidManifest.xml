@@ -65,6 +65,8 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="market" />
         </intent>
+        <!-- A11yWatchdog also rebinds the user's Auto Scroll service (2026-12-14). -->
+        <package android:name="com.eddie.autoscroll" />
     </queries>
 
     <application
