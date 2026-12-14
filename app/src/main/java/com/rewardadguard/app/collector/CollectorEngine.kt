@@ -2761,7 +2761,9 @@ class CollectorEngine(
         // The old ~9 s wait called the lottery lost on every run. Wait for
         // the sheet, never cancel the loading dialog, and sit out the ad.
         val started = activeNow()
+        var lastTap = started
         var entryAds = 0
+        var retaps = 0
         var index = 0
         while (awaitRunning() && activeNow() - started < LOTTERY_OPEN_WAIT_MILLIS) {
             delay(2_000L)
@@ -2771,12 +2773,38 @@ class CollectorEngine(
                 if (index > 1 || entryAds > 0) {
                     recorder.event(
                         "lottery_open_late",
-                        fields = mapOf("waitedMillis" to activeNow() - started, "entryAds" to entryAds)
+                        fields = mapOf(
+                            "waitedMillis" to activeNow() - started,
+                            "entryAds" to entryAds,
+                            "retaps" to retaps
+                        )
                     )
                 }
                 return snapshot
             }
-            if (LineWalkRules.isLoadingDialog(snapshot)) continue
+            if (LineWalkRules.isLoadingDialog(snapshot)) {
+                lastTap = activeNow()
+                continue
+            }
+            // Still on LINE's home page (2026-12-14 15:55: the entry tap right
+            // after a restart did nothing, and the home page's coupang banner
+            // was taken for an "entry ad" twice). Home is never an ad; tap the
+            // entry again when nothing has happened for a while.
+            val homeEntry = if (isWrongPackage(snapshot)) null else LineWalkRules.lotteryEntry(snapshot)
+            if (homeEntry != null) {
+                if (activeNow() - lastTap >= LOTTERY_RETAP_AFTER_MILLIS && retaps < MAX_LOTTERY_RETAPS) {
+                    retaps++
+                    val y = (homeEntry.centerY - LOTTERY_ENTRY_OFFSET_PX).coerceAtLeast(0)
+                    recorder.event(
+                        "lottery_open_retap",
+                        fields = mapOf("count" to retaps, "x" to homeEntry.centerX, "y" to y)
+                    )
+                    actor.tap(homeEntry.centerX, y)
+                    taps++
+                    lastTap = activeNow()
+                }
+                continue
+            }
             val adOnScreen = CollectorRules.looksLikeAd(snapshot, profile) ||
                 (isWrongPackage(snapshot) && RemoteAdHost.isHostPackage(snapshot.foregroundPackage.orEmpty()))
             if (adOnScreen && entryAds < MAX_LOTTERY_ENTRY_ADS) {
@@ -4827,6 +4855,9 @@ class CollectorEngine(
         /** LINE 散步趣 1.21.0 opens the 抽抽樂 sheet slowly, sometimes after an ad. */
         private const val LOTTERY_OPEN_WAIT_MILLIS = 60_000L
         private const val MAX_LOTTERY_ENTRY_ADS = 2
+        /** Home page still showing this long after a tap: the tap was lost, tap again. */
+        private const val LOTTERY_RETAP_AFTER_MILLIS = 15_000L
+        private const val MAX_LOTTERY_RETAPS = 2
         private const val DRY_RUN_SETTLE_ATTEMPTS = 5
         private const val DRY_RUN_SETTLE_WAIT_MILLIS = 2_000L
         private val LOTTERY_ORDER = listOf("big", "free", "normal")
