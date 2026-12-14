@@ -1803,6 +1803,8 @@ class RewardAdAccessibilityService : AccessibilityService() {
     private fun isOwnOverlayEvent(event: AccessibilityEvent): Boolean {
         if (event.packageName?.toString() != packageName) return false
         val cls = event.className?.toString() ?: return true
+        // The invisible link sink is never "the guard's app in front".
+        if (cls == com.rewardadguard.app.guard.BrowserSinkActivity::class.java.name) return true
         return !isActivityOf(packageName, cls)
     }
 

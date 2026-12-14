@@ -135,6 +135,11 @@ class CollectorEngine(
     /** Restarts because no tab could be opened in a whole sweep (2026-11-16). */
     private var tabRestarts = 0
     private var deferredRounds = 0
+
+    /** Ads that did not load (or a deferred button that was gone) since the last supply wait. */
+    private var adSupplyGaps = 0
+    private var supplyWaits = 0
+    private var rewardsAtSupplyWait = 0
     /** When an ad frame was last read (active time); 0 before any ad. */
     private var lastAdFrameAt = 0L
     /** The lottery sheet could not be found again; the run did not finish. */
@@ -350,6 +355,7 @@ class CollectorEngine(
                             }
 
                             "ad_no_fill" -> {
+                                adSupplyGaps++
                                 consecutiveNoFill++
                                 publish("廣告未載入，已略過（連續 $consecutiveNoFill 次）")
                                 if (consecutiveNoFill >= MAX_CONSECUTIVE_NO_FILL) {
@@ -368,6 +374,7 @@ class CollectorEngine(
                                 // (2026-11-13 14:17 / 14:31). Skip just that ad
                                 // and tap the same button again; only a second
                                 // bad ad in a row defers it to the end.
+                                if (outcome == "ad_not_loaded") adSupplyGaps++
                                 val streak = (stuckStreak[key] ?: 0) + 1
                                 stuckStreak[key] = streak
                                 if (AdStuck.shouldDefer(streak)) {
@@ -520,6 +527,30 @@ class CollectorEngine(
                         val beforeRetry = rewards
                         retryDeferred()
                         if (rewards > beforeRetry && sweep < MAX_SWEEPS && awaitRunning()) continue@sweeps
+                    }
+                    // BITWALK's repeatable button vanishes while its ad network
+                    // has nothing to show and comes back minutes later (2026-12-14
+                    // 13:56:33 the run ended "done" after 1 reward; at 13:59:40 the
+                    // button and an ad were back). Ads failed to load this run, so
+                    // wait for supply and sweep again before calling it finished.
+                    // Rewards came in after the last wait: supply recovered, so a
+                    // later gap gets the full number of waits again.
+                    if (rewards > rewardsAtSupplyWait) supplyWaits = 0
+                    if (profile.repeatableRewards && adSupplyGaps > 0 &&
+                        supplyWaits < MAX_SUPPLY_WAITS && awaitRunning()
+                    ) {
+                        supplyWaits++
+                        rewardsAtSupplyWait = rewards
+                        adSupplyGaps = 0
+                        recorder.event(
+                            "ad_supply_wait",
+                            fields = mapOf("round" to supplyWaits, "millis" to SUPPLY_WAIT_MILLIS)
+                        )
+                        publish("廣告暫時沒有，等 ${SUPPLY_WAIT_MILLIS / 1000} 秒再找（第 $supplyWaits/$MAX_SUPPLY_WAITS 次）")
+                        if (waitActive(SUPPLY_WAIT_MILLIS)) {
+                            sweep = 0
+                            continue@sweeps
+                        }
                     }
                     break@sweeps
                 }
@@ -1330,6 +1361,7 @@ class CollectorEngine(
             if (candidate == null) {
                 // Gone (collected some other way, or no longer offered).
                 recorder.event("deferred_gone", fields = mapOf("text" to item.text))
+                adSupplyGaps++
                 continue
             }
             retryOne(item, snapshot, candidate)
@@ -1362,6 +1394,7 @@ class CollectorEngine(
                     collected++
                 }
                 "ad_stuck", "ad_timeout", "ad_not_loaded" -> {
+                    if (outcome == "ad_not_loaded") adSupplyGaps++
                     if (collected == 0) {
                         val line = "${profile.name}：${item.tab.ifEmpty { "首頁" }}「${AdStuck.label(item.text)}」"
                         manual.add(line)
@@ -4570,6 +4603,16 @@ class CollectorEngine(
     /** Running time only: deadlines measured with it ignore pauses (review P1-5). */
     private fun activeNow(): Long = activeClock.activeAt(SystemClock.elapsedRealtime())
 
+    /** Waits [millis] of running time (pauses do not count); false when the run stopped. */
+    private suspend fun waitActive(millis: Long): Boolean {
+        val start = activeNow()
+        while (activeNow() - start < millis) {
+            if (!awaitRunning()) return false
+            delay(1_000L)
+        }
+        return awaitRunning()
+    }
+
     /**
      * The "←" region of an in-ad install card: left 40%, from below
      * "Skip to Google Play" to just above "Install" (PC `_install_card_back`).
@@ -4593,7 +4636,15 @@ class CollectorEngine(
         if (profile.lineRules && clearLineOverlays(snapshot)) return true
         if (CollectorRules.looksLikeAd(snapshot, profile)) {
             recorder.event("leftover_ad")
+            rewardEvidence = false
             val outcome = handleAd(assumeAd = false, label = "leftover")
+            if ((outcome == "ad_ended" || outcome == "ad_closed") && rewardEvidence) {
+                // An ad that arrived just after its button was given up still
+                // pays: BITWALK 2026-12-14 13:54:58, Pangle came 0.5 s after the
+                // 20 s wait ended, its reward dialog showed and was not counted.
+                countOutcome(outcome)
+                recorder.event("leftover_ad_rewarded", fields = mapOf("outcome" to outcome))
+            }
             if ((outcome == "ad_timeout" || outcome == "ad_stuck") && cleanRestarts < MAX_CLEAN_RESTARTS) {
                 // Back cannot leave this ad. Open the app again with its task
                 // cleared: the ad goes with it and collection continues,
@@ -4656,6 +4707,10 @@ class CollectorEngine(
         private const val MAX_SWEEPS = 5
         private const val MAX_TAB_RESTARTS = 2
         private const val MAX_DEFERRED_ROUNDS = 3
+
+        /** Waits for a repeatable button's ad supply before ending (BITWALK 2026-12-14). */
+        private const val MAX_SUPPLY_WAITS = 3
+        private const val SUPPLY_WAIT_MILLIS = 60_000L
         private const val AD_REDIRECT_GRACE_MILLIS = 10_000L
 
         /** Home on screen this soon after the run's own Home press is the run's. */
@@ -4671,7 +4726,8 @@ class CollectorEngine(
         private const val MAX_OPEN_STORE_TAPS = 2
         // 3 ran out after 30 minutes of BITWALK's stuck MBridge ads (2026-11-16).
         private const val MAX_CLEAN_RESTARTS = 5
-        private const val AD_START_WAIT_MILLIS = 20_000L
+        // 20 s missed a Pangle ad that came at 21.5 s (BITWALK 2026-12-14 13:54:58).
+        private const val AD_START_WAIT_MILLIS = 30_000L
         /** Cashzine: outcomes of [awaitAdStart] in which an ad really played. */
         /** "Claim rewards" on "Watch another video" at most this deep in one chain. */
         private const val CZ_MORE_VIDEO_MAX_DEPTH = 3

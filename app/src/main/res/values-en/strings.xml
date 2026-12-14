@@ -136,6 +136,7 @@
     <string name="settings_protection_subtitle">Global default, individual apps can override it.</string>
     <string name="settings_external_redirect_title">External redirect protection</string>
     <string name="settings_external_redirect_desc">Block redirects that leave the reward app to another app.</string>
+    <string name="browser_gate_label">Reward Ad Guard (blocks ad links)</string>
     <string name="settings_new_app_safe_title">New App Safe Mode</string>
     <string name="settings_new_app_safe_desc">Newly added apps start in LOG_ONLY instead of blocking.</string>
 

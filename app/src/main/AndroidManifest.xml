@@ -92,6 +92,29 @@
             </intent-filter>
         </activity>
 
+        <!--
+          2026-12-14 "ads may not open the browser": once the user makes the
+          guard the default browser, web links land here first. Links from a
+          reward app's ad are dropped; every other link goes to the real
+          browser. Invisible and finishes in onCreate (guard/BrowserGate.kt).
+        -->
+        <activity
+            android:name=".guard.BrowserSinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/browser_gate_label"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".service.RewardAdAccessibilityService"
             android:exported="true"

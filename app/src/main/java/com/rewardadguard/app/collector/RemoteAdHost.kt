@@ -28,6 +28,9 @@ object RemoteAdHost {
     /** Audience Network's own activities; no Facebook screen lives here. */
     private const val AD_ACTIVITY_PREFIX = "com.facebook.ads."
 
+    /** True for an app that may draw another app's ad (used by BrowserGate). */
+    fun isHostPackage(packageName: String): Boolean = packageName.trim() in HOST_PACKAGES
+
     fun isAdSurface(packageName: String?, activity: String?): Boolean {
         val pkg = packageName?.trim().orEmpty()
         val cls = activity?.trim().orEmpty()

@@ -76,6 +76,7 @@ fun SettingsScreen(
             .padding(bottom = 32.dp)
     ) {
         ProtectionCard(settings, onProtectionMode, onExternalRedirect, onNewAppSafeMode)
+        BrowserGateCard()
         RedirectCard(settings, onSmartRedirect, onRedirectPolicy, onGrace)
         CloseAssistCard(settings, onCloseAssist, onAssistAction)
         ReturnCard(settings, onAutoReturn, onVerifyReturn, onMaxReturnAttempts, onAutoLaunch)

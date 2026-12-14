@@ -146,6 +146,7 @@
     <string name="settings_protection_subtitle">全域預設值，個別 App 可以覆寫。</string>
     <string name="settings_external_redirect_title">外部跳轉防護</string>
     <string name="settings_external_redirect_desc">封鎖離開獎勵 App、跳到其他 App 的跳轉。</string>
+    <string name="browser_gate_label">獎勵守衛（擋廣告開網頁）</string>
     <string name="settings_new_app_safe_title">新模式安全防護</string>
     <string name="settings_new_app_safe_desc">新加入的 App 先以「只記錄」模式運作，而不是直接封鎖。</string>
 
