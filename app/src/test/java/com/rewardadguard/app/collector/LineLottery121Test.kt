@@ -48,6 +48,12 @@ class LineLottery121Test {
     }
 
     @Test
+    fun aMisreadTitleStillLeavesTheSheetRecognised() {
+        val noTitle = snap(*sheet.boxes.filterNot { it.bounds.centerY < 500 }.toTypedArray())
+        assertNotNull(LineWalkRules.lotterySheet(noTitle))
+    }
+
+    @Test
     fun thePrizeBoxLabelIsNotTheHomeEntry() {
         assertNull(LineWalkRules.lotteryEntry(sheet))
     }

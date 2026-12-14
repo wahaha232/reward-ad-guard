@@ -211,7 +211,10 @@ object LineWalkRules {
             value.contains("抽抽樂") && value.length <= LOTTERY_TITLE_MAX_LEN &&
                 (it.bounds.top + it.bounds.bottom) / 2 < snapshot.height * 0.25
         }
-        if (!title || !hasLotterySheetMarkers(snapshot)) return null
+        // The title may also be misread or missing; two different kinds of the
+        // sheet's own labels are proof enough (the home page has none).
+        val markers = lotterySheetMarkerKinds(snapshot)
+        if (markers == 0 || (!title && markers < 2)) return null
 
         var big: TextBox? = null
         var free: TextBox? = null
@@ -475,11 +478,21 @@ object LineWalkRules {
     private val NOT_ENOUGH_TICKETS = listOf("票券不足", "抽獎券不足", "代幣不足", "點數不足", "無法抽獎")
 
     /** Labels found only on the open 抽抽樂 sheet, never on the home page. */
-    fun hasLotterySheetMarkers(snapshot: Snapshot): Boolean = snapshot.boxes.any {
-        val value = TextMatch.normalizeLoose(it.text)
-        value.endsWith("抽1次") || value.startsWith("回復還需") ||
-            value.contains("免費抽") || value.contains("查看獎項") ||
-            value.contains("獎項一覽")
+    fun hasLotterySheetMarkers(snapshot: Snapshot): Boolean = lotterySheetMarkerKinds(snapshot) > 0
+
+    /** How many different kinds of the sheet's own labels are on screen. */
+    fun lotterySheetMarkerKinds(snapshot: Snapshot): Int {
+        val kinds = HashSet<String>()
+        for (box in snapshot.boxes) {
+            val value = TextMatch.normalizeLoose(box.text)
+            when {
+                value.contains("免費抽") -> kinds += "free"
+                value.endsWith("抽1次") -> kinds += "draw"
+                value.startsWith("回復還需") -> kinds += "cooldown"
+                value.contains("查看獎項") || value.contains("獎項一覽") -> kinds += "prizes"
+            }
+        }
+        return kinds.size
     }
 
     fun lotteryEntry(snapshot: Snapshot): Target? {
