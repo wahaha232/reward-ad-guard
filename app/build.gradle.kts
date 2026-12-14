@@ -61,8 +61,8 @@ android {
         // will be 1.2.0, still newer than every test build. No "-beta"
         // suffix: UpdateManager.isNewer ignores it, so 1.2.0-beta would
         // hide the 1.2.0 release.
-        versionCode = 89
-        versionName = "1.2.84"
+        versionCode = 90
+        versionName = "1.2.85"
         buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
 
         ndk {
