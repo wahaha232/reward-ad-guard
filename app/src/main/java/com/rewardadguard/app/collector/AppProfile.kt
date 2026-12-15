@@ -175,13 +175,21 @@ object CollectorProfiles {
         packageName = "jp.paddleinc.walk",
         collectionTabs = listOf("步行", "賺取"),
         tabPoints = mapOf("賺取" to (750 to 2570), "步行" to (450 to 2570)),
+        // BitWalk 1.0.182 (2026-12-15) renamed the ad button to
+        // 「250步兌換BTCp【廣告5倍】」: one stamp, one ad, the BTC dialog as
+        // before. Its 兌換 was vetoed by the old bare 兌換 avoid term, so every
+        // run found nothing and ended done with 0 taps.
         rewardTerms = listOf(
+            "兌換BTCp", "廣告5倍",
             "收看廣告影片", "收看廣告", "觀看廣告", "領取", "完成任務",
             "寶箱", "簽到", "GET", "CLAIM"
         ),
         avoidTerms = listOf(
             "步驟歷史紀錄", "步驟歷史記錄", "步行", "賺取", "內容", "已兌換", "已領取",
-            "無法", "剩餘", "印章重置", "明天", "今天也要", "可兌換", "兌換", "步驟",
+            "無法", "剩餘", "印章重置", "明天", "今天也要", "可兌換", "步驟",
+            // 1.0.182: 「可兌換BTCp的印章：N個即將失效」 under the button, and
+            // the 「點擊！」 stamp cards (a 1x exchange without the ad).
+            "即將失效", "的印章", "點擊",
             "歷史", "錢包", "購買", "取消", "關閉", "返回", "首頁", "預估發放",
             "換取", "獲得多量", "明天恢復", "價格預測", "變更預測", "邀請朋友",
             "2倍獎勵", "有機會獲得", "美元", "遊戲", "立即遊玩", "贏取大獎",
@@ -190,6 +198,9 @@ object CollectorProfiles {
             "禮物卡", "物卡"
         ),
         exactTerms = listOf("GET", "CLAIM"),
+        // 1.0.182's stamp carousel labels a used stamp 「x5 GET / 250步」: a
+        // record, not a button, wherever the new stamp line is on screen.
+        unavailablePairs = listOf("GET" to "BTCp的印章"),
         chromeTerms = listOf("步行", "賺取", "內容", "步驟歷史紀錄", "步驟歷史記錄"),
         infoDialogTerms = listOf("什麼時候可以收到"),
         // OCR reads the decimal point as "·" ("0 · 000269 mBTC").
