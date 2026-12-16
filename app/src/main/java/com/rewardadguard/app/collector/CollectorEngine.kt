@@ -936,9 +936,37 @@ class CollectorEngine(
                 delay(800L)
                 actor.launch(profile.packageName, fresh = true)
                 actor.waitFor(RECOVER_WAIT_MILLIS) { foreground().packageName == profile.packageName }
+            } else if (RedirectJudge.isStoreOrBrowser(after.packageName)) {
+                leaveStoreOverApp(after.packageName.orEmpty())
             }
         }
         delay(1_500L)
+    }
+
+    /**
+     * Google Play opened by an ad sits in the reward app's task, so launching
+     * the app only shows Play again (CASHZINE 2026-12-15: 39 recover_to_app on
+     * com.android.vending in a row, every later step skipped). Back returns
+     * to the ad below it; if Back does not, start the app afresh.
+     */
+    private suspend fun leaveStoreOverApp(storePackage: String) {
+        repeat(MAX_RECOVER_STORE_BACKS) { attempt ->
+            actor.authorizeBack(storePackage)
+            actor.back()
+            val back = actor.waitFor(RECOVER_WAIT_MILLIS) { foreground().packageName == profile.packageName }
+            recorder.event(
+                "recover_store_back",
+                fields = mapOf("package" to storePackage, "attempt" to attempt + 1, "returned" to back)
+            )
+            if (back) return
+            val now = foreground().packageName
+            if (!RedirectJudge.isStoreOrBrowser(now)) return
+        }
+        recorder.event("recover_store_fresh", fields = mapOf("package" to storePackage))
+        actor.home()
+        delay(800L)
+        actor.launch(profile.packageName, fresh = true)
+        actor.waitFor(RECOVER_WAIT_MILLIS) { foreground().packageName == profile.packageName }
     }
 
     // -------------------------------------------------------------- post tap
@@ -1755,6 +1783,7 @@ class CollectorEngine(
         var lastSignature: IntArray? = null
         var playEndCardSince = -1L
         var playEndCardTaps = 0
+        var playSheetDismissals = 0
         var openStoreSince = -1L
         var openStoreTaps = 0
         var stuck = false
@@ -2223,9 +2252,32 @@ class CollectorEngine(
 
                 if (CollectorRules.isPlayStoreEndCard(snapshot)) {
                     // Only "Skip to Google Play" is left: wait 8 s for an X; if
-                    // none appears, tap it once (at most once per ad) so the store
+                    // none appears, tap it (at most twice per ad) so the store
                     // opens and Back returns to the ad where X appears (2026-12-07).
-                    // If the same screen persists after that tap, abandon it.
+                    // If the same screen persists after that, abandon it.
+                    val skipForSheet = if (playSheetDismissals < MAX_PLAY_SHEET_DISMISSALS &&
+                        CollectorRules.hasPlayInstallSheet(snapshot)
+                    ) {
+                        CollectorRules.findPlayStoreEndCardButton(snapshot)
+                    } else {
+                        null
+                    }
+                    if (skipForSheet != null) {
+                        // Google Play's install sheet is over the end card: a
+                        // tap outside it (the Skip button sits outside) only
+                        // dismisses the sheet. Not a Skip tap (CASHZINE 2026-12-16).
+                        playSheetDismissals++
+                        playEndCardSince = -1L
+                        recorder.event(
+                            "ad_play_sheet_dismiss",
+                            fields = mapOf("count" to playSheetDismissals, "x" to skipForSheet.bounds.centerX, "y" to skipForSheet.bounds.centerY)
+                        )
+                        recorder.shot(frame.bitmap, "${label}_play_sheet")
+                        actor.tap(skipForSheet.bounds.centerX, skipForSheet.bounds.centerY)
+                        delay(2_000L)
+                        lastProgressAt = activeNow()
+                        continue
+                    }
                     if (playEndCardSince < 0L) {
                         playEndCardSince = activeNow()
                         recorder.event("ad_play_endcard")
@@ -4797,7 +4849,10 @@ class CollectorEngine(
         private const val MAX_SUB_PAGE_REOPENS = 2
         private const val SCROLL_TOP_SWIPES = 6
         private const val PLAY_ENDCARD_GRACE_MILLIS = 8_000L
-        private const val MAX_PLAY_ENDCARD_TAPS = 1
+        private const val MAX_PLAY_ENDCARD_TAPS = 2
+        private const val MAX_PLAY_SHEET_DISMISSALS = 2
+        /** Backs tried on a store/browser that a plain launch did not leave. */
+        private const val MAX_RECOVER_STORE_BACKS = 2
         private const val OPEN_STORE_GRACE_MILLIS = 6_000L
         private const val MAX_OPEN_STORE_TAPS = 2
         // 3 ran out after 30 minutes of BITWALK's stuck MBridge ads (2026-11-16).

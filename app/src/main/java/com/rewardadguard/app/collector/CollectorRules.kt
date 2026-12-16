@@ -522,6 +522,24 @@ object CollectorRules {
     fun isPlayStoreEndCard(snapshot: Snapshot): Boolean =
         TextMatch.normalizeLoose("skip to goog").let { it in snapshot.looseText }
 
+    /**
+     * Google Play's inline install sheet (app name, "923K reviews", "10M
+     * Downloads", "Install") laid over an InMobi end card. CASHZINE
+     * 2026-12-15/16: the sheet came up by itself; tapping "Skip to Google
+     * Play" behind it only dismissed the sheet, used up the one Skip tap, and
+     * the ad was given up as stuck (7 of 13 end cards). Dismissing the sheet
+     * is not a Skip tap.
+     */
+    fun hasPlayInstallSheet(snapshot: Snapshot): Boolean {
+        val loose = snapshot.looseText
+        val install = PLAY_SHEET_INSTALL.any { TextMatch.normalizeLoose(it) in loose }
+        val stats = PLAY_SHEET_STATS.any { TextMatch.normalizeLoose(it) in loose }
+        return install && stats
+    }
+
+    private val PLAY_SHEET_INSTALL = listOf("Install", "安裝", "安装")
+    private val PLAY_SHEET_STATS = listOf("reviews", "Downloads", "則評論", "条评价", "次下載", "次下载")
+
     /** The "Skip to Google Play" button on an InMobi play-store end card, or null. */
     fun findPlayStoreEndCardButton(snapshot: Snapshot): TextBox? {
         val needle = TextMatch.normalizeLoose("skip to goog")

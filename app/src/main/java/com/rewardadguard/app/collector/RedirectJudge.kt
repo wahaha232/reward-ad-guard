@@ -28,6 +28,10 @@ object RedirectJudge {
         "com.sec.android.app.sbrowser", "com.brave.browser", "com.duckduckgo.mobile.android"
     )
 
+    /** A store or browser: only ever up because an ad opened it mid-run. */
+    fun isStoreOrBrowser(packageName: String?): Boolean =
+        packageName?.trim().orEmpty() in STORE_OR_BROWSER
+
     /**
      * @param sinceOwnActionMillis time since the run's last tap/Back/launch, -1 before any
      * @param userTouchedSinceOwnAction a real finger came after that action
