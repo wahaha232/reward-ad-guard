@@ -34,3 +34,6 @@ build_artifacts/
 
 # graphify knowledge graph (rebuilt locally with `graphify update .`)
 graphify-out/
+
+# Local test / verification scratch area (logs, APKs, one-off scripts, worktrees). See AGENTS.md section 6.
+/scratch/

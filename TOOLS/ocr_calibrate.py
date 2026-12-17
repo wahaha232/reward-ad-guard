@@ -9,7 +9,7 @@ app/src/main/assets/ocr_corrections.tsv.
 
 Usage (Windows, phone connected over adb):
     python TOOLS/ocr_calibrate.py --serial 192.168.68.100:5555
-    python TOOLS/ocr_calibrate.py --local D:/Claude/scratch/ocrcal   # already pulled
+    python TOOLS/ocr_calibrate.py --local scratch/ocrcal   # already pulled
 
 Needs the PC collector checkout (default D:/Claude/pc-collector-clean) for its
 Windows OCR wrapper, and the zh-Hant-TW OCR language pack.

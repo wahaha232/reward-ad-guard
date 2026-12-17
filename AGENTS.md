@@ -64,6 +64,13 @@
 - 收取紀錄（正式版免 `run-as`）：`adb pull /sdcard/Android/data/com.rewardadguard.app/files/collector_runs .`
 - 改完要在手機實測通過，才推送或發行。
 
+## 6. 測試驗證的暫存位置
+
+- 所有測試、驗證、紀錄分析的暫存檔一律放在本專案的 `scratch/`（已在 `.gitignore`，不會提交，graphify 也會略過）。**不要再用 `D:\Claude\scratch`**（2026-12-17 已整合進來並刪除）。
+- 建議分類：`scratch/logs_<日期>/`（從手機或 Telegram 拉回的收取紀錄、logcat）、`scratch/apk_<版號>/`（下載的 APK）、`scratch/tools/`（一次性分析腳本）、`scratch/wt_<名稱>/`（`git worktree add` 的分支工作區）。
+- 用完的暫存可以直接刪；要保留的分析結果寫成報告放 `docs/`，再提交。
+- Git Bash 下 `adb pull /sdcard/...` 要加 `MSYS_NO_PATHCONV=1`。
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
