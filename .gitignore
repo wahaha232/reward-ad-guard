@@ -31,3 +31,6 @@ TOOLS/reward_ad_guard_field_test_*.txt
 # Release artifacts built by TOOLS/release.sh
 /dist/
 build_artifacts/
+
+# graphify knowledge graph (rebuilt locally with `graphify update .`)
+graphify-out/
