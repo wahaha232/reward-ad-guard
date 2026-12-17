@@ -2,7 +2,7 @@ package com.rewardadguard.app.collector
 
 /**
  * Screen rules for Cashzine (`com.sky.sea.cashzine` 4.49), from the
- * 2026-11-18 evaluation on the user's phone (D:\Claude\CASHZINE\docs).
+ * 2026-11-18 evaluation on the user's phone (docs/cashzine/).
  *
  * Kept free of Android so every rule can be tested on the JVM. The engine
  * ([CollectorEngine.collectCashzine]) does the tapping; these only say what is

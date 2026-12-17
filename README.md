@@ -141,6 +141,8 @@ substitute.
   the complete permissions rationale, device test results, known limitations and a
   full change log including the defects found and fixed along the way.
 - [`TEST_REPORT.md`](TEST_REPORT.md) — unit test coverage and results.
+- [`docs/cashzine/`](docs/cashzine/) — side project: the CASHZINE collector
+  (rules of the app's rewards, on-device notes, run analyses).
 - [`.clinerules/`](.clinerules/) — working notes for AI assistants: project rules,
   conventions, and the list of fixed bugs and traps. Read
   [`known-issues.md`](.clinerules/known-issues.md) before debugging.
