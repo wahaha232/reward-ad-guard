@@ -165,10 +165,10 @@ class AssistDecisionTest {
     }
 
     @Test
-    fun `all nine outcomes are distinct`() {
+    fun `all ten outcomes are distinct`() {
         // The whole point of the refactor: six different situations produced one
         // identical boolean and one identical log line before.
-        assertEquals(9, AssistDecision.entries.toSet().size)
+        assertEquals(10, AssistDecision.entries.toSet().size)
     }
 
     // ------------------------------------------------------------ throttling
