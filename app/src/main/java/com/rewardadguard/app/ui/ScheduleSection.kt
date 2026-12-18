@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.rewardadguard.app.collector.CashzineRules
 import com.rewardadguard.app.collector.CollectorProfiles
 import com.rewardadguard.app.collector.CollectorScheduler
 import com.rewardadguard.app.collector.RewardReminders
@@ -188,13 +189,18 @@ fun ReminderSection() {
                 Column(Modifier.weight(1f)) {
                     Text("CASHZINE 幸運轉盤推播", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "每日 05:00、11:00、16:00、20:00 開放時推送通知（每時段 10 次）",
+                        if (CashzineRules.LUCKY_SESSIONS_CURRENT) {
+                            "每日 05:00、11:00、16:00、20:00 開放時推送通知（每時段 10 次）"
+                        } else {
+                            "暫停中：CASHZINE 改成每天 3 個時段，時間確認前不推送。自動收取時仍會打開轉盤看能不能轉。"
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Switch(
-                    checked = luckyNotify,
+                    checked = luckyNotify && CashzineRules.LUCKY_SESSIONS_CURRENT,
+                    enabled = CashzineRules.LUCKY_SESSIONS_CURRENT,
                     onCheckedChange = { RewardReminders.setCashzineLuckyNotify(context, it) }
                 )
             }

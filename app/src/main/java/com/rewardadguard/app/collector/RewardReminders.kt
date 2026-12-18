@@ -129,12 +129,16 @@ object RewardReminders {
         reschedule(context)
     }
 
-    /** Schedules (or cancels) the next CASHZINE Lucky Draw session alarm (05/11/16/20). */
+    /**
+     * Schedules (or cancels) the next CASHZINE Lucky Draw session alarm. Off
+     * while the session table is out of date ([CashzineRules.LUCKY_SESSIONS_CURRENT]):
+     * the old 05/11/16/20 times would notify when nothing opens.
+     */
     fun rescheduleCashzineLucky(context: Context) {
         load(context)
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         val base = Intent(context, ReminderAlarmReceiver::class.java).setAction(ACTION_LUCKY_ALARM)
-        if (!_cashzineLuckyNotify.value) {
+        if (!_cashzineLuckyNotify.value || !CashzineRules.LUCKY_SESSIONS_CURRENT) {
             alarms.cancel(
                 PendingIntent.getBroadcast(
                     context, 10, base, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -158,7 +162,8 @@ object RewardReminders {
 
     internal fun onLuckyAlarm(context: Context, sessionLabel: String?) {
         load(context)
-        if (_cashzineLuckyNotify.value) {
+        // An alarm set by an older version may still fire once: stay quiet.
+        if (_cashzineLuckyNotify.value && CashzineRules.LUCKY_SESSIONS_CURRENT) {
             notifyCashzineLucky(context, sessionLabel ?: "幸運轉盤")
         }
         rescheduleCashzineLucky(context)

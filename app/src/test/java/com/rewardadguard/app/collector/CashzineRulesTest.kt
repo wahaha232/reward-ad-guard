@@ -357,6 +357,15 @@ class CashzineRulesTest {
     }
 
     @Test
+    fun luckySessionTableIsMarkedOutOfDate() {
+        // CASHZINE moved to three sessions a day (user 2026-12-18): the old
+        // four-session table must neither gate collection nor drive the
+        // session notification until the real times are filled in.
+        assertFalse(CashzineRules.LUCKY_SESSIONS_CURRENT)
+        assertEquals(4, CashzineRules.LUCKY_SESSIONS.size)
+    }
+
+    @Test
     fun luckySessions() {
         assertTrue(CashzineRules.luckySessionOpen(5))
         assertTrue(CashzineRules.luckySessionOpen(9))

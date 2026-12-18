@@ -3928,14 +3928,17 @@ class CollectorEngine(
         }
     }
 
-    // -- Lucky Draw (no ad; four sessions a day, ten draws each) ------------------
+    // -- Lucky Draw (no ad; sessions a day, ten draws each) -----------------------
 
     private suspend fun czLuckyDraw() {
+        // No hour gate: the session table is out of date (three sessions a day
+        // now, user 2026-12-18). The wheel page itself says whether it can spin
+        // (chances 0 / no GO), so always look.
         val hour = java.time.LocalTime.now().hour
-        if (!CashzineRules.luckySessionOpen(hour)) {
-            recorder.event("cz_lucky_closed", fields = mapOf("hour" to hour))
-            return
-        }
+        recorder.event(
+            "cz_lucky_try",
+            fields = mapOf("hour" to hour, "old_table_open" to CashzineRules.luckySessionOpen(hour))
+        )
         if (czOpenOffer("cz_lucky") == null) return
         publish("CASHZINE：Lucky Draw")
         var snapshot: Snapshot = czOpenWheel("cz_lucky") ?: return

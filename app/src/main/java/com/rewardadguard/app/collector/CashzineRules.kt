@@ -53,8 +53,16 @@ object CashzineRules {
         "Win Win Wit", "quiz", "Coin Redemption", "Novelah", "Readward", "FunDrama"
     )
 
-    /** Lucky Draw sessions (Event Description, rule 1): [start, end) hours. */
+    /**
+     * Lucky Draw sessions (Event Description, rule 1, 2026-11): [start, end) hours.
+     * OUT OF DATE: CASHZINE has three sessions a day now (user 2026-12-18, times
+     * not known yet). Collection no longer gates on it, and the session
+     * notification stays off while [LUCKY_SESSIONS_CURRENT] is false.
+     */
     val LUCKY_SESSIONS = listOf(5 to 10, 11 to 15, 16 to 19, 20 to 24)
+
+    /** Set to true once [LUCKY_SESSIONS] holds the app's real sessions again. */
+    const val LUCKY_SESSIONS_CURRENT = false
 
     /**
      * One of Cashzine's own screens (home, Offer, the Lucky Draw web page,
