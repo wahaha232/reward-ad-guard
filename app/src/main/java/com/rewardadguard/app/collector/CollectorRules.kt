@@ -166,6 +166,25 @@ object CollectorRules {
         }
     }
 
+    /**
+     * Apps an ad redirected to and the run sent Back from. The same app coming
+     * back within [windowMillis] is the ad again, not the user.
+     */
+    class RecentRedirects(private val windowMillis: Long = RECENT_REDIRECT_WINDOW_MILLIS) {
+        private val blockedAt = HashMap<String, Long>()
+
+        fun record(pkg: String, nowMillis: Long) {
+            blockedAt[pkg] = nowMillis
+        }
+
+        fun isRecent(pkg: String, nowMillis: Long): Boolean {
+            val at = blockedAt[pkg] ?: return false
+            return nowMillis - at in 0..windowMillis
+        }
+    }
+
+    const val RECENT_REDIRECT_WINDOW_MILLIS = 30_000L
+
     private const val TRIED_TOLERANCE_PX = 16
     private const val SAME_SPOT_COOLDOWN_MILLIS = 15_000L
     private const val MAX_SAME_SPOT_TAPS = 3
@@ -1035,6 +1054,7 @@ object CollectorRules {
         val targets = ArrayList<Target>()
         for (box in snapshot.boxes) {
             if (!isNextAdLabel(box.text)) continue
+            if (isStoreCardButton(snapshot, box.bounds)) continue
             targets.add(Target(box.text, box.bounds, 100, "next_text"))
         }
         if (!hasAppChrome(snapshot, profile)) {
@@ -1049,7 +1069,25 @@ object CollectorRules {
         return dedupeByScore(targets)
     }
 
-    private fun dedupeByScore(targets: List<Target>): List<Target> {
+    /**
+     * True when [bounds] is the button of an app-install card: "Google Play"
+     * sits in the same row. AdMob labels that install button 「繼續觀看」
+     * (2026-12-18 CASHZINE, 紅果短劇): tapped as a next-ad seven times in a
+     * row, it opened the Play Store every time.
+     */
+    fun isStoreCardButton(snapshot: Snapshot, bounds: Box): Boolean {
+        val band = (snapshot.height * STORE_CARD_BAND).toInt()
+        return snapshot.boxes.any { other ->
+            other.bounds != bounds &&
+                kotlin.math.abs(other.bounds.centerY - bounds.centerY) <= band &&
+                TextMatch.normalizeLoose(other.text).let { t -> STORE_CARD_WORDS.any { it in t } }
+        }
+    }
+
+    private val STORE_CARD_WORDS = listOf("googleplay", "playstore", "appstore")
+    private const val STORE_CARD_BAND = 0.05
+
+        private fun dedupeByScore(targets: List<Target>): List<Target> {
         val result = ArrayList<Target>()
         for (target in targets.sortedByDescending { it.score }) {
             val duplicate = result.any {

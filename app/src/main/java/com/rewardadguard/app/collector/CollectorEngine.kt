@@ -1768,6 +1768,8 @@ class CollectorEngine(
         var closed = false
         var index = 0
         val triedX = CollectorRules.TriedCloseSpots()
+        // A next-ad tap that opened another app is never repeated in this ad.
+        val redirectingNext = CollectorRules.TriedCloseSpots(tolerancePx = NEXT_REDIRECT_TOLERANCE_PX)
         var nextClicks = 0
         var cornerSkips = 0
         var backPresses = 0
@@ -1888,6 +1890,7 @@ class CollectorEngine(
                         continue
                     }
                     redirects++
+                    blockedRedirects.record(pkg, activeNow())
                     recorder.event("ad_redirect_blocked", fields = mapOf("package" to pkg))
                     recorder.shot(frame.bitmap, "${label}_ad_redirect")
                     actor.authorizeBack(pkg)
@@ -2177,6 +2180,7 @@ class CollectorEngine(
                 if (!cashzinePage && adSeen && nextClicks < profile.maxNextAds && elapsed >= profile.adMinWatchMillis) {
                     val next = CollectorRules.findNextTargets(snapshot, profile, frame.corners)
                         .filter { !remoteAd || RemoteAdHost.inControlBand(it.centerY, snapshot.height) }
+                        .filter { !redirectingNext.isBlocked(it.centerX, it.centerY, activeNow()) }
                     if (next.isNotEmpty()) {
                         val target = next.first()
                         nextClicks++
@@ -2191,6 +2195,13 @@ class CollectorEngine(
                         )
                         actor.tap(target.centerX, target.centerY)
                         delay(1_500L)
+                        val nextPkg = readPlain("${label}_next_check").foregroundPackage?.trim().orEmpty()
+                        if (nextPkg.isNotEmpty() && nextPkg != pkg && nextPkg != profile.packageName &&
+                            !CollectorRules.isSystemPackage(nextPkg)
+                        ) {
+                            redirectingNext.record(target.centerX, target.centerY, activeNow(), causedRedirect = true)
+                            recorder.event("next_ad_redirected", fields = mapOf("package" to nextPkg, "x" to target.centerX, "y" to target.centerY))
+                        }
                         segmentStart = activeNow()
                         deadline = maxOf(deadline, segmentStart + adTimeoutNow())
                         continue
@@ -3064,6 +3075,9 @@ class CollectorEngine(
         // Our own screen is always the user looking at the run (2026-11-15
         // 03:15: its recent-messages list was read as a lottery prize).
         if (pkg == service.packageName) return true
+        // The app an ad redirected to a moment ago, back again: still the ad
+        // (2026-12-17 08:09: Shopee blocked, back 14 s later, run paused 6 min).
+        if (blockedRedirects.isRecent(pkg, activeNow())) return false
         // The home screen or Settings is the user leaving, unless the run
         // pressed Home itself a moment ago (2026-11-23 review: Home during an
         // ad used to relaunch the reward app over the user's launcher).
@@ -3082,6 +3096,8 @@ class CollectorEngine(
         if (lastAdFrameAt > 0L && activeNow() - lastAdFrameAt < AD_REDIRECT_GRACE_MILLIS) return false
         return !RedirectJudge.isAdRedirect(pkg, actor.sinceLastActionMillis())
     }
+
+    private val blockedRedirects = CollectorRules.RecentRedirects()
 
     /** A real finger touched the screen after the run's last action. */
     private fun userTouchedSinceAction(): Boolean =
@@ -3636,6 +3652,13 @@ class CollectorEngine(
         czTap(invite, "cz_tab_invite")
         delay(2_000L)
         var page = czScreen("${label}_invite") ?: return null
+        // A reward dialog left over the page hides it (2026-12-18: 18 taps on
+        // Invite under an "Awarded +200 coins / OK" dialog).
+        if (CashzineRules.awarded(page)) {
+            recorder.event("cz_invite_awarded_dialog")
+            czCloseAwarded("${label}_invite_award")
+            page = czScreen("${label}_invite_after_award") ?: return null
+        }
         if (!keepWatchDialog && CashzineRules.isWatchVideosDialog(page)) {
             page = czDismissWatchDialog(page, label) ?: return null
         }
@@ -4831,6 +4854,8 @@ class CollectorEngine(
     )
 
     companion object {
+        /** Same next-ad button despite OCR jitter (CASHZINE 2026-12-18: 967,2520 every time). */
+        private const val NEXT_REDIRECT_TOLERANCE_PX = 60
         private const val READY_ATTEMPTS = 4
         private const val MAX_SWEEPS = 5
         private const val MAX_TAB_RESTARTS = 2

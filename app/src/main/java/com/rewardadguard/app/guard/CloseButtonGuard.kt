@@ -54,7 +54,15 @@ enum class AssistDecision {
      * The match is not shaped or placed like an X (wide, or below the top band):
      * tapping it is how the guard itself opened the store (2026-11-02).
      */
-    UNSAFE_TARGET;
+    UNSAFE_TARGET,
+
+    /**
+     * An assisted tap on this same target was followed by a redirect within
+     * [CloseButtonGuard.REDIRECT_AFTER_ASSIST_MILLIS]: the control is the ad's
+     * own link, not its X. Field 2026-12-18: BitWalk's ShopBack ad `skip_img`
+     * was tapped 144 times and opened ShopBack 82 times.
+     */
+    CAUSED_REDIRECT;
 
     /** True when the guard actively chose not to click (as opposed to failing). */
     val isDeliberate: Boolean
@@ -71,6 +79,7 @@ enum class AssistDecision {
         SESSION_CAP -> "session assist cap reached (${maxAssistPerSession})"
         NO_MATCH -> "no node reached the match threshold"
         UNSAFE_TARGET -> "match is not shaped or placed like a close button; detect only"
+        CAUSED_REDIRECT -> "an earlier assisted tap on this target opened another app/page; detect only"
     }
 
     companion object {
@@ -118,6 +127,16 @@ class CloseButtonGuard(
     @Volatile
     var lastDetection: CloseMatch? = null
         private set
+
+    /** Target of the most recent assisted tap, for [onRedirectDetected]. */
+    private var lastAssistKey: AssistTargetKey? = null
+
+    /**
+     * Targets whose assisted tap caused a redirect, mapped to the time the
+     * block ends. Deliberately *not* cleared by [reset]: the same ad comes back
+     * in the next ad session, which is exactly when the block must still hold.
+     */
+    private val redirectingTargets = HashMap<AssistTargetKey, Long>()
 
     /**
      * Walks the accessibility tree and returns the best close candidate.
@@ -192,7 +211,9 @@ class CloseButtonGuard(
         userInteracting: Boolean = false,
         /** Real screen size; 0 skips the target-shape check (callers without one). */
         screenWidth: Int = 0,
-        screenHeight: Int = 0
+        screenHeight: Int = 0,
+        /** Package that owns the ad; null skips the learned-redirect check. */
+        ownerPackage: String? = null
     ): AssistDecision {
         if (match == null || !match.matched) return AssistDecision.NO_MATCH
         if (!settings.closeButtonAssistance) return AssistDecision.DISABLED
@@ -206,6 +227,9 @@ class CloseButtonGuard(
             (node == null || !CloseButtonDetector.isPlausibleAssistTarget(node, screenWidth, screenHeight))
         ) {
             return AssistDecision.UNSAFE_TARGET
+        }
+        if (ownerPackage != null && node != null && isRedirectingTarget(AssistTargetKey.of(ownerPackage, node), now)) {
+            return AssistDecision.CAUSED_REDIRECT
         }
         return AssistDecision.ALLOW
     }
@@ -237,6 +261,9 @@ class CloseButtonGuard(
     ) {
         lastAssistAt = now
         assistCountInSession++
+        lastAssistKey = if (clicked && destinationPackage != null) {
+            match.node?.let { AssistTargetKey.of(destinationPackage, it) }
+        } else null
         sessionManager?.recordCloseDetection()
         MonitoringState.update { it.copy(todayCloseAssisted = it.todayCloseAssisted + 1) }
         logger?.log(
@@ -376,6 +403,39 @@ class CloseButtonGuard(
         return false
     }
 
+    /**
+     * Called for every detected redirect. When it follows our own assisted tap
+     * within [REDIRECT_AFTER_ASSIST_MILLIS], that tap caused it: the target is
+     * blocked for [REDIRECT_BLOCK_MILLIS] and the cause is logged.
+     *
+     * @return true when a target was blocked.
+     */
+    fun onRedirectDetected(destination: String?, now: Long = System.currentTimeMillis()): Boolean {
+        val key = lastAssistKey ?: return false
+        if (now - lastAssistAt > REDIRECT_AFTER_ASSIST_MILLIS || now < lastAssistAt) return false
+        lastAssistKey = null
+        redirectingTargets[key] = now + REDIRECT_BLOCK_MILLIS
+        logger?.log(
+            eventType = EventType.CLOSE_DECISION,
+            sessionId = sessionId(),
+            sourcePackage = key.ownerPackage,
+            destinationPackage = destination,
+            detectionMethod = "LEARNED",
+            action = "CLOSE_TARGET_BLOCKED",
+            result = "SKIPPED",
+            message = "assisted tap on ${key.label()} redirected ${now - lastAssistAt}ms later; " +
+                "not tapped again for ${REDIRECT_BLOCK_MILLIS / 3_600_000}h",
+            timestamp = now
+        )
+        return true
+    }
+
+    /** True while [key] is blocked; expired entries are dropped on the way. */
+    internal fun isRedirectingTarget(key: AssistTargetKey, now: Long): Boolean {
+        redirectingTargets.entries.removeAll { it.value <= now }
+        return redirectingTargets.keys.any { it.sameTarget(key) }
+    }
+
     fun reset() {
         lastAssistAt = 0L
         assistCountInSession = 0
@@ -427,6 +487,15 @@ class CloseButtonGuard(
         /** Hard cap so the guard can never click repeatedly inside one session. */
         const val DEFAULT_MAX_ASSIST_PER_SESSION = 10
 
+        /** A redirect this soon after our assisted tap was caused by it. */
+        const val REDIRECT_AFTER_ASSIST_MILLIS = 3_000L
+
+        /** How long a target that caused a redirect is left alone. */
+        const val REDIRECT_BLOCK_MILLIS = 6 * 3_600_000L
+
+        /** Grid used to compare targets that have no view id. */
+        const val TARGET_CELL_PX = 120
+
         /** Traversal budget. */
         const val MAX_NODES = 400
 
@@ -459,6 +528,36 @@ internal data class DetectionKey(
             top = match.node?.top ?: 0,
             right = match.node?.right ?: 0,
             bottom = match.node?.bottom ?: 0
+        )
+    }
+}
+
+/**
+ * Identity of an assisted-tap target that survives re-layouts and new ad
+ * sessions: the owning package plus the view id when there is one, otherwise
+ * the centre on a [CloseButtonGuard.TARGET_CELL_PX] grid.
+ */
+internal data class AssistTargetKey(
+    val ownerPackage: String,
+    val viewId: String?,
+    val cellX: Int,
+    val cellY: Int
+) {
+    /** Same package and same id; without an id, the same or a neighbouring cell. */
+    fun sameTarget(other: AssistTargetKey): Boolean {
+        if (ownerPackage != other.ownerPackage) return false
+        if (!viewId.isNullOrBlank() || !other.viewId.isNullOrBlank()) return viewId == other.viewId
+        return kotlin.math.abs(cellX - other.cellX) <= 1 && kotlin.math.abs(cellY - other.cellY) <= 1
+    }
+
+    fun label(): String = if (!viewId.isNullOrBlank()) "id=$viewId" else "cell=$cellX,$cellY"
+
+    companion object {
+        fun of(ownerPackage: String, node: NodeSnapshot): AssistTargetKey = AssistTargetKey(
+            ownerPackage = ownerPackage,
+            viewId = node.viewIdResourceName?.substringAfterLast('/')?.takeIf { it.isNotBlank() },
+            cellX = (node.left + node.right) / 2 / CloseButtonGuard.TARGET_CELL_PX,
+            cellY = (node.top + node.bottom) / 2 / CloseButtonGuard.TARGET_CELL_PX
         )
     }
 }

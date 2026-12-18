@@ -140,8 +140,10 @@ object CloseButtonDetector {
         if (!node.visible) return CloseMatch(false, 0, "INVISIBLE", node)
         if (node.width <= 0 || node.height <= 0) return CloseMatch(false, 0, "ZERO_BOUNDS", node)
 
-        val text = node.text?.trim()
-        val desc = node.contentDescription?.trim()
+        // An <img> in an ad WebView exposes its data: URI as text. Base64 can
+        // contain any token ("skip", "x"), so such text is no label at all.
+        val text = node.text?.trim()?.takeUnless { isDataUri(it) }
+        val desc = node.contentDescription?.trim()?.takeUnless { isDataUri(it) }
         val normalizedText = text?.lowercase()
         val normalizedDesc = desc?.lowercase()
         val normalizedId = node.viewIdResourceName?.lowercase().orEmpty()
@@ -277,7 +279,13 @@ object CloseButtonDetector {
         return STORE_CTA_ID_HINTS.any { normalizedId.contains(it) }
     }
 
-    /** Scores at or above this value are treated as an ad close control. */
+    /** True for an inline image URI (`data:image/svg+xml;base64,...` or a bare `svg+xml;base64,...`). */
+    internal fun isDataUri(value: String): Boolean {
+        val v = value.lowercase()
+        return v.startsWith("data:") || v.contains(";base64,")
+    }
+
+        /** Scores at or above this value are treated as an ad close control. */
     const val MATCH_THRESHOLD = 45
 
     /**

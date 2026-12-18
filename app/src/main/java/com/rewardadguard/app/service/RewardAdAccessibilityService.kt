@@ -916,6 +916,8 @@ class RewardAdAccessibilityService : AccessibilityService() {
             chainedRedirect = chained,
             now = now
         ) ?: return
+        // Our own assisted tap a moment ago caused this? Never tap that target again.
+        closeGuard.onRedirectDetected(current, now)
 
         // The guard already logged REDIRECT_DETECTED / REDIRECT_RISK.
         if (decision.block) {
@@ -1146,6 +1148,7 @@ class RewardAdAccessibilityService : AccessibilityService() {
             message = "in-app landing page opened by the ad",
             timestamp = now
         )
+        closeGuard.onRedirectDetected(destination, now)
         sessionManager.recordRedirect(SmartRedirectEngine.MAX_RISK)
         // Same rule as executeBlock: the landing page is still *detected* (the
         // row above is written), but the automatic Back is the collector's call
@@ -1336,7 +1339,8 @@ class RewardAdAccessibilityService : AccessibilityService() {
             now = now,
             userInteracting = isUserInteracting(now),
             screenWidth = metrics.widthPixels,
-            screenHeight = metrics.heightPixels
+            screenHeight = metrics.heightPixels,
+            ownerPackage = ownerPackage
         )
 
         if (shouldAssist != AssistDecision.ALLOW) {
@@ -1348,7 +1352,9 @@ class RewardAdAccessibilityService : AccessibilityService() {
             val written = closeGuard.onDetectedOnly(match, ownerPackage, now)
             // An unsafe target stays on screen for the whole ad and is re-scanned
             // every 500 ms; log its decision only alongside a new detection row.
-            if (shouldAssist != AssistDecision.UNSAFE_TARGET || written) {
+            val rescannedEveryFrame = shouldAssist == AssistDecision.UNSAFE_TARGET ||
+                shouldAssist == AssistDecision.CAUSED_REDIRECT
+            if (!rescannedEveryFrame || written) {
                 closeGuard.onDecisionLogged(shouldAssist, match, ownerPackage, now)
             }
             return

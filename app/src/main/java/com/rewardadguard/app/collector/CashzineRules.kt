@@ -378,7 +378,18 @@ object CashzineRules {
     // ------------------------------------------------------------ reward dialogs
 
     /** "Awarded +N coins" (coins, check-in, +60, reading tiers). */
-    fun awarded(snapshot: Snapshot): Boolean = box(snapshot) { it == "awarded" || it.startsWith("awarded") } != null
+    fun awarded(snapshot: Snapshot): Boolean {
+        if (box(snapshot) { it == "awarded" || it.startsWith("awarded") } != null) return true
+        // 2026-12-18 09:29: the guard's floating panel covered the "Awarded"
+        // ribbon, the dialog was never closed and Invite was tapped 18 times
+        // under it. Its note line, or "+N coins" + "My balance" + "OK", is
+        // just as specific.
+        val text = snapshot.looseText
+        if (AWARD_NOTE.any { it in text }) return true
+        return "mybalance" in text && AWARD_AMOUNT.containsMatchIn(snapshot.text) && okButton(snapshot) != null
+    }
+
+    private val AWARD_NOTE = listOf("gototheeventpage", "participateinotherevents")
 
     private val AWARD_AMOUNT = Regex("\\+\\s*(\\d{1,5})\\s*coins?", RegexOption.IGNORE_CASE)
 
