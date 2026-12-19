@@ -150,7 +150,7 @@ jobs:
         with:
           name: RewardAdGuard-${{ steps.ver.outputs.tag }}
           path: dist/
-          retention-days: 14
+          retention-days: 7
 
       - name: 建立 GitHub Release
         if: github.ref_type == 'tag' || inputs.publish
