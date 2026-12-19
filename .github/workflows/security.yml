@@ -5,6 +5,8 @@
 #   2. Semgrep    ：原始碼漏洞（規則集 p/default，ERROR 級擋發版）
 #   3. OSV-Scanner：第三方套件已知漏洞（CVSS >= 7.0，即 HIGH/CRITICAL 擋發版）
 #   4. mobsfscan  ：Android 專案才跑（ERROR 級擋發版）
+#   任何掃描器非預期結束碼、報告缺檔／空檔／JSON 損毀／格式不對，都算「掃描未完成」並擋發版
+#   （可接受的結束碼：gitleaks 0；Semgrep 0；OSV 0/1，128＝沒有套件清單；mobsfscan 0/1，1 必須真的有 ERROR）
 #
 # 觸發方式：
 #   - 發版 workflow 用 `uses: ./.github/workflows/security.yml` 呼叫；發版前必須通過
@@ -102,59 +104,97 @@ jobs:
           python - <<'PY'
           import json, os, pathlib, sys
           R = pathlib.Path("sec-reports")
+
           def load(name):
+              # 回傳 (資料, 問題)；問題不是 None ＝ 報告缺檔、空檔或 JSON 損毀
               p = R / name
-              if not p.exists() or p.stat().st_size == 0:
+              if not p.exists():
+                  return None, "沒有產生報告"
+              if p.stat().st_size == 0:
+                  return None, "報告是空檔"
+              try:
+                  return json.loads(p.read_text(encoding="utf-8")), None
+              except Exception:
+                  return None, "報告 JSON 損毀"
+
+          def code(name):
+              # 結束碼；None ＝ 沒有結束碼檔（工具沒執行到）
+              p = R / name
+              if not p.exists():
                   return None
               try:
-                  return json.loads(p.read_text(encoding="utf-8"))
-              except Exception:
-                  return None
-          def code(name):
-              p = R / name
-              return int(p.read_text().strip()) if p.exists() else None
+                  return int(p.read_text().strip())
+              except ValueError:
+                  return -1
 
-          block, info, lines = [], [], []
+          block, info, lines, failed = [], [], [], []
           low = 0  # INFO 等級只計數，細節看 Artifacts
 
-          # 1. gitleaks：任何一筆都擋
-          gl = load("gitleaks.json")
-          if gl is None:
-              block.append("gitleaks 沒有產生報告（工具執行失敗）")
+          def fail(tool, why):
+              # 掃描未完成／工具錯誤：一律擋發版，不能當成「沒有漏洞」
+              failed.append(f"{tool}：{why}")
+              lines.append(f"- {tool}：❌ 掃描未完成（{why}）")
+
+          def bad_code(c):
+              return "沒有結束碼（工具沒有執行）" if c is None else f"非預期結束碼 {c}"
+
+          # 1. gitleaks：任何一筆都擋。已加 --exit-code 0，有沒有外洩都回 0，非 0 ＝ 工具錯誤
+          gc = code("gitleaks.exit")
+          gl, why = load("gitleaks.json")
+          if gc != 0:
+              fail("gitleaks", bad_code(gc))
+          elif why:
+              fail("gitleaks", why)
+          elif not isinstance(gl, list):
+              fail("gitleaks", "報告格式不對")
           else:
               for f in gl:
                   block.append(f"[金鑰外洩] {f.get('RuleID')} {f.get('File')}:{f.get('StartLine')} commit {str(f.get('Commit'))[:8]} fingerprint `{f.get('Fingerprint')}`")
-          lines.append(f"- gitleaks：{0 if gl is None else len(gl)} 筆")
+              lines.append(f"- gitleaks：⚠️ 有 {len(gl)} 筆金鑰外洩" if gl else "- gitleaks：✅ 無")
 
-          # 2. Semgrep：ERROR 擋，其餘列出
-          sg = load("semgrep.json")
-          if sg is None:
-              block.append("Semgrep 沒有產生報告（工具執行失敗）")
-              lines.append("- Semgrep：執行失敗")
+          # 2. Semgrep：ERROR 擋，其餘列出。沒加 --error，掃描完成一律回 0，非 0 ＝ 工具錯誤
+          sc = code("semgrep.exit")
+          sg, why = load("semgrep.json")
+          if sc != 0:
+              fail("Semgrep", bad_code(sc))
+          elif why:
+              fail("Semgrep", why)
+          elif not isinstance(sg, dict) or not isinstance(sg.get("results"), list):
+              fail("Semgrep", "報告格式不對")
           else:
-              cnt = {}
-              for r in sg.get("results", []):
-                  sev = r.get("extra", {}).get("severity", "INFO")
-                  cnt[sev] = cnt.get(sev, 0) + 1
-                  msg = f"[Semgrep {sev}] {r.get('check_id','').split('.')[-1]} {r.get('path')}:{r.get('start',{}).get('line')}"
-                  if sev == "ERROR":
-                      block.append(msg)
-                  elif sev == "WARNING":
-                      info.append(msg)
-                  else:
-                      low += 1
-              lines.append(f"- Semgrep：{cnt or '無'}")
+              errs = [e for e in (sg.get("errors") or []) if isinstance(e, dict)]
+              hard = [e for e in errs if str(e.get("level", "")).lower() == "error"]
+              if hard:
+                  fail("Semgrep", f"{len(hard)} 個 error 等級的執行錯誤（報告可能不完整）：{str(hard[0].get('message', ''))[:150]}")
+              else:
+                  cnt = {}
+                  for r in sg["results"]:
+                      sev = r.get("extra", {}).get("severity", "INFO")
+                      cnt[sev] = cnt.get(sev, 0) + 1
+                      msg = f"[Semgrep {sev}] {r.get('check_id','').split('.')[-1]} {r.get('path')}:{r.get('start',{}).get('line')}"
+                      if sev == "ERROR":
+                          block.append(msg)
+                      elif sev == "WARNING":
+                          info.append(msg)
+                      else:
+                          low += 1
+                  note = f"（另有 {len(errs)} 個檔案略過或無法完整解析）" if errs else ""
+                  lines.append(f"- Semgrep：⚠️ {cnt}{note}" if cnt else f"- Semgrep：✅ 無{note}")
 
-          # 3. OSV：CVSS >= 7.0 擋；128 = 找不到套件清單檔
+          # 3. OSV：CVSS >= 7.0 擋。0 ＝ 無漏洞、1 ＝ 有漏洞、128 ＝ 找不到套件清單檔，其他 ＝ 工具錯誤
           oc = code("osv.exit")
-          osv = load("osv.json")
+          osv, why = load("osv.json")
           if oc == 128:
               lines.append("- OSV-Scanner：找不到 lockfile／套件清單檔，未檢查套件漏洞（Gradle 專案請改看 Dependabot）")
-          elif osv is None:
-              block.append(f"OSV-Scanner 沒有產生報告（結束碼 {oc}）")
+          elif oc not in (0, 1):
+              fail("OSV-Scanner", bad_code(oc))
+          elif why:
+              fail("OSV-Scanner", why)
+          elif not isinstance(osv, dict) or not isinstance(osv.get("results", []), list):
+              fail("OSV-Scanner", "報告格式不對")
           else:
               n = 0
-              for res in osv.get("results", []):
+              for res in osv.get("results") or []:
                   src = res.get("source", {}).get("path", "")
                   for pkg in res.get("packages", []):
                       p = pkg.get("package", {})
@@ -166,15 +206,23 @@ jobs:
                               s = 0.0
                           msg = f"[套件漏洞 CVSS {g.get('max_severity') or '未知'}] {p.get('ecosystem')}:{p.get('name')}@{p.get('version')} {','.join(g.get('ids', [])[:3])} ({os.path.relpath(src) if src else ''})"
                           (block if s >= 7.0 else info).append(msg)
-              lines.append(f"- OSV-Scanner：{n} 組漏洞")
-
-          # 4. mobsfscan：ERROR 擋
-          if (R / "mobsfscan.exit").exists():
-              ms = load("mobsfscan.json")
-              if ms is None:
-                  block.append("mobsfscan 沒有產生報告（工具執行失敗）")
+              if oc == 1 and n == 0:
+                  fail("OSV-Scanner", "結束碼 1（有漏洞）但報告裡沒有漏洞，報告可能不完整")
               else:
-                  n = 0
+                  lines.append(f"- OSV-Scanner：⚠️ {n} 組漏洞" if n else "- OSV-Scanner：✅ 無")
+
+          # 4. mobsfscan：ERROR 擋。0 ＝ 沒有 ERROR、1 ＝ 有 ERROR（程式當掉也是 1，所以 1 要對得上報告），其他 ＝ 工具錯誤
+          if (R / "mobsfscan.exit").exists():
+              mc = code("mobsfscan.exit")
+              ms, why = load("mobsfscan.json")
+              if mc not in (0, 1):
+                  fail("mobsfscan", bad_code(mc))
+              elif why:
+                  fail("mobsfscan", why)
+              elif not isinstance(ms, dict) or not isinstance(ms.get("results") or {}, dict):
+                  fail("mobsfscan", "報告格式不對")
+              else:
+                  n = errors = 0
                   for rid, v in (ms.get("results") or {}).items():
                       sev = v.get("metadata", {}).get("severity", "INFO")
                       files = v.get("files") or [{}]
@@ -182,16 +230,27 @@ jobs:
                           n += 1
                           msg = f"[mobsfscan {sev}] {rid} {f.get('file_path','(manifest/設定)')}:{(f.get('match_lines') or [''])[0]}"
                           if sev == "ERROR":
+                              errors += 1
                               block.append(msg)
                           elif sev == "WARNING":
                               info.append(msg)
                           else:
                               low += 1
-                  lines.append(f"- mobsfscan：{n} 筆")
+                  if mc == 1 and errors == 0:
+                      fail("mobsfscan", "結束碼 1 但報告沒有 ERROR 項目（工具執行錯誤）")
+                  else:
+                      lines.append(f"- mobsfscan：⚠️ {n} 筆" if n else "- mobsfscan：✅ 無")
 
           out = ["## 資安檢查結果", ""]
-          out.append("### ❌ 未通過：有高風險項目，不可發版" if block else "### ✅ 通過：沒有高風險項目")
+          if failed:
+              out.append("### ❌ 未通過：有掃描未完成（工具錯誤或報告不完整），不可發版")
+          elif block:
+              out.append("### ❌ 未通過：有高風險項目，不可發版")
+          else:
+              out.append("### ✅ 通過：所有掃描都完成，沒有高風險項目")
           out += ["", *lines, ""]
+          if failed:
+              out += ["### 掃描未完成（擋發版）", *[f"- {x}" for x in failed], ""]
           if block:
               out += ["### 高風險（擋發版）", *[f"- {b}" for b in block[:200]], ""]
           if info:
@@ -204,9 +263,11 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
               fh.write(text + "\n")
           print(text)
+          for x in failed:
+              print(f"::error::掃描未完成 {x}")
           for b in block[:50]:
               print(f"::error::{b}")
-          sys.exit(1 if block else 0)
+          sys.exit(1 if (failed or block) else 0)
           PY
 
       - name: 上傳報告
