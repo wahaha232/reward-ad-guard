@@ -276,4 +276,4 @@ jobs:
         with:
           name: security-reports
           path: sec-reports/
-          retention-days: 30
+          retention-days: 7
