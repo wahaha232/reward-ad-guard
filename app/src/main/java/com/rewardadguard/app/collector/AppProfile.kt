@@ -238,8 +238,12 @@ object CollectorProfiles {
             "步行" to TabScroll(pages = 30, horizontal = true, atY = 0.36),
             "睡眠" to TabScroll(pages = 3, horizontal = true, atY = 0.77)
         ),
+        // 2026-12-20: AHEALTH now says 每走 500 步獲得隨機點數, and the
+        // floating panel can cover the 領取步數點數 title, so the 步行 page
+        // was never recognised (sub_page_lost, 0 coins for two days). The
+        // 7天步行報告 header below the card is a second, uncovered anchor.
         altChromeTerms = listOf(
-            "領取步數點數", "每500步數獲得隨機點數",
+            "領取步數點數", "每500步數獲得隨機點數", "每走500步獲得隨機點數", "7天步行報告",
             "每睡滿2小時可獲得隨機點數", "每週睡眠報告"
         ),
         doneTerms = listOf("完成"),

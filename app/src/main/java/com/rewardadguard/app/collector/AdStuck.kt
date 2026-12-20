@@ -72,6 +72,23 @@ object AdStuck {
         return changed >= previous.size / 10
     }
 
+    /**
+     * An all-black frame (Fyber InneractiveFullscreenAdActivity and AppLovin,
+     * BITWALK 2026-12-19: nothing drawn, no control, 60 s + 60 s lost each
+     * time). Our own floating panel and the status dot may light a few
+     * samples, so 90% dark is enough.
+     */
+    fun isBlank(signature: IntArray?): Boolean {
+        if (signature == null || signature.isEmpty()) return false
+        val dark = signature.count { it < BLANK_LEVEL }
+        return dark * 10 >= signature.size * 9
+    }
+
+    /** A black ad this long is given up (a loading video goes black for a few seconds). */
+    const val BLANK_STUCK_MILLIS = 20_000L
+
+    private const val BLANK_LEVEL = 24
+
     /** Bad ads in a row on the same button before it is deferred. */
     const val DEFER_AFTER_STREAK = 2
 

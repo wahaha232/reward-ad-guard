@@ -38,6 +38,23 @@ object RemoteAdHost {
     }
 
     /**
+     * The Facebook window's own activity is often unknown (null) to the
+     * guard, but the reward app's last activity is Audience Network's
+     * launcher (`com.facebook.ads.AudienceNetworkActivity`, BITWALK
+     * 2026-12-19 21:58-22:37: five ads taken for redirects, Back pressed, the
+     * app relaunched and each reward lost). Then the Facebook window is the
+     * ad too - unless it shows a real Facebook screen.
+     */
+    fun isHostedAd(packageName: String?, activity: String?, targetActivity: String?): Boolean {
+        if (isAdSurface(packageName, activity)) return true
+        val pkg = packageName?.trim().orEmpty()
+        if (pkg !in HOST_PACKAGES) return false
+        val cls = activity?.trim().orEmpty()
+        val target = targetActivity?.trim().orEmpty()
+        return cls.isEmpty() && target.startsWith(AD_ACTIVITY_PREFIX)
+    }
+
+    /**
      * Meta's own controls (▶| next ad, X close) sit in a thin bar at the top.
      * After ~13 s the video turns into the advertiser's web page ("Preview
      * of ihg.com"), and everything below that bar is the site: its translate

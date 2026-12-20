@@ -130,6 +130,9 @@ class RewardAdAccessibilityService : AccessibilityService() {
         return Foreground(pkg, pkg?.let { activityByPackage[it] } ?: lastSourceActivity)
     }
 
+    /** Last activity seen for [pkg], or null (the collector's RemoteAdHost check). */
+    internal fun collectorActivityOf(pkg: String): String? = activityByPackage[pkg]
+
     /** Last activity seen per package (window-state events of real activities). */
     private val activityByPackage = java.util.concurrent.ConcurrentHashMap<String, String>()
 

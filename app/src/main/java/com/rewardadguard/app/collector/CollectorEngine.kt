@@ -33,7 +33,9 @@ class CollectorEngine(
      * Scan only (2026-11-15): open the app and its tabs, close popups and
      * startup ads, count the rewards still offered, never tap one.
      */
-    private val scanOnly: Boolean = false
+    private val scanOnly: Boolean = false,
+    /** Last activity seen for a package (null when unknown). */
+    private val activityOf: (String) -> String? = { null }
 ) {
 
     data class Outcome(
@@ -907,7 +909,7 @@ class CollectorEngine(
             yieldToUser(fg.packageName)
             return
         }
-        val stuckOnRemoteAd = RemoteAdHost.isAdSurface(fg.packageName, fg.activity)
+        val stuckOnRemoteAd = isRemoteAdSurface(fg.packageName, fg.activity)
         recorder.event(
             "recover_to_app",
             fields = mapOf(
@@ -931,7 +933,13 @@ class CollectorEngine(
         val returned = actor.waitFor(RECOVER_WAIT_MILLIS) { foreground().packageName == profile.packageName }
         if (!returned) {
             val after = foreground()
-            if (RemoteAdHost.isAdSurface(after.packageName, after.activity)) {
+            val adRedirectOnTop = after.packageName?.let { blockedRedirects.seenThisRun(it) } == true &&
+                !userTouchedSinceAction()
+            if (isRemoteAdSurface(after.packageName, after.activity) || adRedirectOnTop) {
+                // An ad's redirect opened inside the reward app's own task
+                // (ShopBack, BITWALK 2026-12-20 13:41): launching the app only
+                // brings that page back. Clear the task.
+                if (adRedirectOnTop) recorder.event("recover_clear_task", fields = mapOf("package" to after.packageName))
                 actor.home()
                 delay(800L)
                 actor.launch(profile.packageName, fresh = true)
@@ -1031,6 +1039,7 @@ class CollectorEngine(
                     return "system_surface"
                 }
                 redirects++
+                blockedRedirects.record(pkg, activeNow())
                 recorder.event("foreground_other", fields = mapOf("package" to pkg))
                 recorder.shot(frame.bitmap, "${label}_redirect")
                 if (!awaitRunning()) return "stopped"
@@ -1789,6 +1798,10 @@ class CollectorEngine(
         var openStoreSince = -1L
         var openStoreTaps = 0
         var stuck = false
+        // Black frame with nothing on it (2026-12-20): since when, and the ad's activity.
+        var blankSince = -1L
+        var blankStuck = false
+        var blankActivity: String? = null
         var remoteHostLogged = false
         var loadingSince = -1L
         var keepWatchTaps = 0
@@ -2141,6 +2154,7 @@ class CollectorEngine(
                     val targets = CollectorRules.findCloseTargets(snapshot, profile, frame.corners)
                         .filter { !triedX.isBlocked(it.centerX, it.centerY, tryNow) }
                         .filter { !remoteAd || RemoteAdHost.inControlBand(it.centerY, snapshot.height) }
+                        .filter { !redirectingCloses.isBlocked(snapshot.foregroundActivity, it) }
                     var tappedAny = false
                     for (target in targets.take(2)) {
                         tappedAny = true
@@ -2162,6 +2176,12 @@ class CollectorEngine(
                             checkPkg != profile.packageName &&
                             !CollectorRules.isSystemPackage(checkPkg)
                         triedX.record(target.centerX, target.centerY, activeNow(), causedRedirect = causedRedirect)
+                        if (causedRedirect && redirectingCloses.record(snapshot.foregroundActivity, target)) {
+                            recorder.event(
+                                "close_spot_banned",
+                                fields = mapOf("activity" to snapshot.foregroundActivity, "x" to target.centerX, "y" to target.centerY)
+                            )
+                        }
                         if (check.foregroundPackage == profile.packageName &&
                             !CollectorRules.looksLikeAd(check, profile) &&
                             CollectorRules.findCloseTargets(check, profile, emptyList()).isEmpty()
@@ -2323,6 +2343,18 @@ class CollectorEngine(
                 val signature = frame.bitmap?.let { AdStuck.signature(it) }
                 val moving = elapsed < AdStuck.MOTION_PROGRESS_MAX_MILLIS && AdStuck.imageMoved(lastSignature, signature)
                 if (signature != null) lastSignature = signature
+                if (adSeen && AdStuck.isBlank(signature) && snapshot.boxes.size <= BLANK_MAX_BOXES) {
+                    val blankNow = activeNow()
+                    if (blankSince < 0L) blankSince = blankNow
+                    if (blankNow - blankSince >= AdStuck.BLANK_STUCK_MILLIS) {
+                        blankStuck = true
+                        blankActivity = snapshot.foregroundActivity
+                        stuck = true
+                        break
+                    }
+                } else {
+                    blankSince = -1L
+                }
                 if (screen != lastScreen || CollectorRules.hasAdCountdown(snapshot) || moving) {
                     // A playing video counts as progress even with no text
                     // changing (2026-11-14: a countdown-less video was called
@@ -2350,11 +2382,26 @@ class CollectorEngine(
             timeouts++
             recorder.event(
                 "ad_stuck",
-                message = if (playEndCardSince >= 0L) "only Skip to Google Play left"
-                else "no countdown, no control, no change for ${AdStuck.NO_PROGRESS_MILLIS} ms"
+                message = when {
+                    blankStuck -> "black screen, nothing drawn for ${AdStuck.BLANK_STUCK_MILLIS} ms"
+                    playEndCardSince >= 0L -> "only Skip to Google Play left"
+                    else -> "no countdown, no control, no change for ${AdStuck.NO_PROGRESS_MILLIS} ms"
+                }
             )
             actor.back()
             delay(1_500L)
+            if (blankStuck) {
+                // Back rarely leaves a black ad, and waiting for it again as a
+                // leftover cost another 60 s (BITWALK 2026-12-19, six times).
+                // Still on that ad: reopen the app with its task cleared now.
+                val fg = foreground()
+                val stillThere = fg.packageName == profile.packageName &&
+                    blankActivity != null && fg.activity == blankActivity
+                if (stillThere && cleanRestarts < MAX_CLEAN_RESTARTS) {
+                    restartAppClean("blank_ad")
+                    return "ad_stuck"
+                }
+            }
             recoverToApp()
             return "ad_stuck"
         }
@@ -3088,8 +3135,12 @@ class CollectorEngine(
         // after an ad (review 2026-11-23: switching apps from the shade or
         // Recents during an ad was taken for the ad's redirect and got Back).
         if (userTouchedSinceAction()) return true
+        // An app this run already sent Back from as an ad's redirect, with no
+        // finger since: still the ad's page (ShopBack came back 90 s later and
+        // paused the run as the user's app, BITWALK 2026-12-20 13:41).
+        if (blockedRedirects.seenThisRun(pkg)) return false
         // Meta's ad in the Facebook app is the ad, not the user's Facebook.
-        if (RemoteAdHost.isAdSurface(pkg, foreground().activity)) return false
+        if (isRemoteAdSurface(pkg, foreground().activity)) return false
         // An ad was on screen a moment ago: the app that replaced it is the
         // ad's own redirect (BITWALK 2026-11-17 08:17: ShopBack opened by an
         // ad paused the run as if the user had switched apps).
@@ -3099,13 +3150,25 @@ class CollectorEngine(
 
     private val blockedRedirects = CollectorRules.RecentRedirects()
 
+    /**
+     * Close spots that opened another app, per ad activity, for the whole run.
+     * Moloco's FullscreenWebviewActivity: every ad's (1000,115) text opened
+     * Google Play before the real X (1141,115) was tried (BITWALK 2026-12-20,
+     * six ads in a row).
+     */
+    private val redirectingCloses = CollectorRules.RedirectingCloseSpots()
+
     /** A real finger touched the screen after the run's last action. */
     private fun userTouchedSinceAction(): Boolean =
         actor.lastActionWallAt > 0L && environment.lastUserInteractionAt() > actor.lastActionWallAt
 
     /** Another app drawing this run's ad ([RemoteAdHost]), with no finger since our tap. */
     private fun isRemoteAd(pkg: String?, activity: String?): Boolean =
-        RemoteAdHost.isAdSurface(pkg, activity) && !userTouchedSinceAction()
+        isRemoteAdSurface(pkg, activity) && !userTouchedSinceAction()
+
+    /** [RemoteAdHost.isHostedAd] with the reward app's last activity. */
+    private fun isRemoteAdSurface(pkg: String?, activity: String?): Boolean =
+        RemoteAdHost.isHostedAd(pkg, activity, activityOf(profile.packageName))
 
     /**
      * Pauses the run the way 暫停 does - no Back, no relaunch - until the
@@ -4885,6 +4948,8 @@ class CollectorEngine(
         private const val MAX_OPEN_STORE_TAPS = 2
         // 3 ran out after 30 minutes of BITWALK's stuck MBridge ads (2026-11-16).
         private const val MAX_CLEAN_RESTARTS = 5
+        /** A black ad may still carry a stray label or two ("Ad", "i"). */
+        private const val BLANK_MAX_BOXES = 2
         // 20 s missed a Pangle ad that came at 21.5 s (BITWALK 2026-12-14 13:54:58).
         private const val AD_START_WAIT_MILLIS = 30_000L
         /** Cashzine: outcomes of [awaitAdStart] in which an ad really played. */

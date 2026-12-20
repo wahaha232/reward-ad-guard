@@ -159,7 +159,8 @@ object CollectorController {
                         profile = profile,
                         dryRun = dryRun,
                         rewardLimit = limit,
-                        scanOnly = scan
+                        scanOnly = scan,
+                        activityOf = service::collectorActivityOf
                     )
                     engine.progressListener = { progress ->
                         setState {

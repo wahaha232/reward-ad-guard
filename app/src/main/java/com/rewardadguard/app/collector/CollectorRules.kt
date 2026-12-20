@@ -181,9 +181,42 @@ object CollectorRules {
             val at = blockedAt[pkg] ?: return false
             return nowMillis - at in 0..windowMillis
         }
+
+        /** Blocked at any time in this run. */
+        fun seenThisRun(pkg: String): Boolean = pkg in blockedAt
     }
 
     const val RECENT_REDIRECT_WINDOW_MILLIS = 30_000L
+
+    /**
+     * Close spots that opened another app, remembered per ad activity for the
+     * whole run (2026-12-20). Only spots found by text (TEXT_KEYWORD,
+     * TEXT_HINT ...) are banned: a corner template is the real X far more
+     * often, and the same SDK can put its X where another ad had a link.
+     */
+    class RedirectingCloseSpots(private val tolerancePx: Int = TRIED_TOLERANCE_PX) {
+        private val spots = HashMap<String, MutableList<Pair<Int, Int>>>()
+
+        /** True when the spot was newly banned. */
+        fun record(activity: String?, target: Target): Boolean {
+            val key = activity?.trim().orEmpty()
+            if (key.isEmpty() || !target.source.startsWith("close_text")) return false
+            val list = spots.getOrPut(key) { ArrayList() }
+            if (list.any { near(it, target) }) return false
+            list.add(target.centerX to target.centerY)
+            return true
+        }
+
+        fun isBlocked(activity: String?, target: Target): Boolean {
+            val key = activity?.trim().orEmpty()
+            if (key.isEmpty() || !target.source.startsWith("close_text")) return false
+            return spots[key]?.any { near(it, target) } == true
+        }
+
+        private fun near(spot: Pair<Int, Int>, target: Target): Boolean =
+            kotlin.math.abs(spot.first - target.centerX) <= tolerancePx &&
+                kotlin.math.abs(spot.second - target.centerY) <= tolerancePx
+    }
 
     private const val TRIED_TOLERANCE_PX = 16
     private const val SAME_SPOT_COOLDOWN_MILLIS = 15_000L
@@ -248,8 +281,34 @@ object CollectorRules {
             nodeMatches.isNotEmpty() -> nodeMatches
             else -> ocrMatches
         }
-        return chosen.sortedBy { termPriority(it.text, profile) }
+        return dropSheetTitles(chosen, snapshot).sortedBy { termPriority(it.text, profile) }
     }
+
+    /**
+     * A bottom sheet titled with its own button's words: AHEALTH's plant page
+     * 簽到 sheet (2026-12-20 13:05) has 「簽到」 as its heading and as the black
+     * button under it, then 「關閉」. The heading was tapped (no change) and
+     * the day was never signed. When the same words stand twice, both centred,
+     * one above the other, with 關閉 below, the upper one is the heading.
+     */
+    fun dropSheetTitles(matches: List<TextBoxMatch>, snapshot: Snapshot): List<TextBoxMatch> {
+        if (matches.size < 2 || snapshot.width <= 0) return matches
+        val mid = snapshot.width / 2
+        val slack = snapshot.width / 10
+        fun centred(m: TextBoxMatch) = kotlin.math.abs(m.centerX - mid) <= slack
+        val close = snapshot.boxes.filter { TextMatch.normalizeLoose(it.text) in SHEET_CLOSE_WORDS }
+        val titles = matches.filter { upper ->
+            centred(upper) && matches.any { lower ->
+                lower !== upper && centred(lower) &&
+                    TextMatch.normalizeLoose(lower.text) == TextMatch.normalizeLoose(upper.text) &&
+                    lower.bounds.top > upper.bounds.bottom &&
+                    close.any { it.bounds.top > lower.bounds.bottom }
+            }
+        }
+        return if (titles.isEmpty()) matches else matches.filter { m -> titles.none { it === m } }
+    }
+
+    private val SHEET_CLOSE_WORDS = setOf("關閉", "关闭", "close")
 
     /**
      * One OCR line holding several buttons, cut into one box per [pattern]
