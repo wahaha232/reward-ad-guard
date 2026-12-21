@@ -291,6 +291,21 @@ class CollectorRulesTest {
     }
 
     @Test
+    fun ahealthHomeMorePointsAdIsAReward() {
+        // 首頁 from the user's phone, 2026-12-21 12:06: the ad button is now 獲得更多點數.
+        val profile = CollectorProfiles.AHEALTH
+        val home = Snapshot(1220, 2712, 0L, profile.packageName, null, boxes = listOf(
+            box("今日健康年齡", 615, 680), box("用健康習慣變年輕，還能賺點數", 770, 1220),
+            box("獲得更多點數", 646, 1391), box("每天從0分鐘重新開始。", 600, 1520),
+            box("健康年齡獎勵", 240, 1650), box("每年輕20分鐘可獲得隨機點數", 375, 1715),
+            box("首頁", 230, 2410), box("健康年齡", 485, 2410), box("福利", 735, 2410),
+            box("禮物商店", 990, 2410)
+        ))
+        assertEquals(listOf("獲得更多點數"), CollectorRules.rewardCandidates(home, profile).map { it.text })
+        assertTrue("獲得更多點數" in profile.adButtonWords)
+    }
+
+    @Test
     fun ahealthRewardSheetClosesWithDoneNeverTheDoubleOffer() {
         val profile = CollectorProfiles.AHEALTH
         val sheet = Snapshot(1220, 2712, 0L, profile.packageName, null, boxes = listOf(
