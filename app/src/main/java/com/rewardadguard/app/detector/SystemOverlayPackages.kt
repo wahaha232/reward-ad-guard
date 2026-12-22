@@ -58,7 +58,9 @@ object SystemOverlayPackages {
         "com.google.android.googlequicksearchbox",
         "com.google.android.apps.googleassistant",
         "com.google.android.apps.bard",
-        "com.google.ar.lens"
+        "com.google.ar.lens",
+        // 2026-12-22 16:50: MIUI's app search (pull down on the home screen) was blocked.
+        "com.mi.appfinder"
     )
 
     /** True for [USER_SUMMONED] tools, which must never be blocked. */

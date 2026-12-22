@@ -34,6 +34,7 @@ import com.rewardadguard.app.detector.ForegroundAppDetector
 import com.rewardadguard.app.detector.PackageClassifier
 import com.rewardadguard.app.detector.RedirectDetector
 import com.rewardadguard.app.detector.SystemOverlayPackages
+import com.rewardadguard.app.detector.UserAppReturn
 import com.rewardadguard.app.guard.AllowlistGuard
 import com.rewardadguard.app.guard.AdActionDecision
 import com.rewardadguard.app.guard.AdActionGuard
@@ -162,6 +163,13 @@ class RewardAdAccessibilityService : AccessibilityService() {
     /** Latest known foreground package (kept for the return controller probe). */
     @Volatile
     private var lastForegroundPackage: String? = null
+
+    /** The user's app in front right before the session's reward app took the screen ([UserAppReturn]). */
+    @Volatile
+    private var appBeforeSource: String? = null
+
+    @Volatile
+    private var sourceFrontAt: Long = 0L
 
     @Volatile
     private var lastCloseDetectionAt: Long? = null
@@ -786,6 +794,11 @@ class RewardAdAccessibilityService : AccessibilityService() {
                 return
             }
             sessionManager.startSession(current, now)
+            appBeforeSource = previous?.takeUnless {
+                classifier.isHomePackage(it) || SystemOverlayPackages.isSystemSurface(it) ||
+                    rewardAppStore.isMonitored(it) || it == packageName
+            }
+            sourceFrontAt = now
             redirectGuard.clearPending()
             redirectChain.reset()
             resetAdTracking()
@@ -803,6 +816,19 @@ class RewardAdAccessibilityService : AccessibilityService() {
         //     the user back (field complaint: "it keeps force-pulling other apps
         //     back"). Home always ends it too (field report 2026-10-30).
         if (sessionActive && sessionSource != null) {
+            val usersApp = UserAppReturn.isBackToUsersApp(current, appBeforeSource, sourceFrontAt, now)
+            if (usersApp) {
+                logger.log(
+                    eventType = EventType.EXTRA_INFO,
+                    sessionId = sessionManager.currentSessionId ?: NO_SESSION,
+                    sourcePackage = sessionSource,
+                    destinationPackage = current,
+                    detectionMethod = "USER_APP_RETURN",
+                    action = "PASSIVE",
+                    result = "SKIPPED",
+                    message = "back to the app in front before ${sessionSource}; not a redirect"
+                )
+            }
             val outcome = redirectChain.onTransition(
                 sourcePackage = sessionSource,
                 previousPackage = previous,
@@ -812,7 +838,7 @@ class RewardAdAccessibilityService : AccessibilityService() {
                 isOverlay = isOverlayPackage(current),
                 // Google search / Assistant / Gemini / Lens are the user's own
                 // choice, like Home (2026-11-04: the guard closed them).
-                isHome = classifier.isHomePackage(current) || SystemOverlayPackages.isUserSummoned(current),
+                isHome = classifier.isHomePackage(current) || SystemOverlayPackages.isUserSummoned(current) || usersApp,
                 isSelf = current == packageName
             )
             when (outcome) {

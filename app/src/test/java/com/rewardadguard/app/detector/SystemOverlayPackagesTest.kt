@@ -68,7 +68,8 @@ class SystemOverlayPackagesTest {
             "com.google.android.googlequicksearchbox",
             "com.google.android.apps.googleassistant",
             "com.google.android.apps.bard",
-            "com.google.ar.lens"
+            "com.google.ar.lens",
+            "com.mi.appfinder" // 2026-12-22: MIUI app search was blocked
         ).forEach { org.junit.Assert.assertTrue(it, SystemOverlayPackages.isUserSummoned(it)) }
     }
 
