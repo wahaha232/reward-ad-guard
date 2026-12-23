@@ -4233,7 +4233,22 @@ class CollectorEngine(
             return
         }
         if (czOpenOffer("cz_read") == null) return
-        val readNow = czScrollFind("cz_read_find", 6) { CashzineRules.readNowButton(it) }?.second ?: return
+        // The extra card keeps its "Read now" after the day's reading is done
+        // (2026-12-23 16:45: read on for 7 minutes, 0 coins).
+        var complete: Snapshot? = null
+        val readNow = czScrollFind("cz_read_find", 6) { s ->
+            if (CashzineRules.offerTasksComplete(s, "reading")) {
+                complete = s
+                Target("[complete]", Box(0, 0, 1, 1), 0, "reading_complete")
+            } else {
+                CashzineRules.readNowButton(s)
+            }
+        }?.second ?: return
+        complete?.let {
+            recorder.event("cz_reading_tasks_complete")
+            czMarkDone("reading", it)
+            return
+        }
         publish("CASHZINE：看小說")
         if (!czTap(readNow, "cz_read_now")) return
         delay(3_000L)

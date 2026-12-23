@@ -189,6 +189,8 @@ class CashzineRulesTest {
         assertEquals(1040, reading.bounds.centerX)
         assertTrue(CashzineRules.offerTasksComplete(s, "shorts"))
         assertTrue(CashzineRules.offerTasksComplete(s, "reading"))
+        // "Read now" stays up when reading is complete: czReading must check complete first.
+        assertEquals("Read now", CashzineRules.readNowButton(s)!!.text)
         assertEquals("Watch Now", CashzineRules.shortsExtraWatchNow(s)!!.text)
         assertNull(CashzineRules.shortsEntry(s))
         // "Claim now" beside a title and "Claimed" are not tiers to press.
