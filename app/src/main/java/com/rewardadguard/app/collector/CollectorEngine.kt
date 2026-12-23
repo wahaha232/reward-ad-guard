@@ -3285,7 +3285,7 @@ class CollectorEngine(
         if (!actor.tap(double.bounds.centerX, double.bounds.centerY)) return
         val started = activeNow()
         var index = 0
-        while (awaitRunning() && activeNow() - started < DOUBLE_AD_WAIT_MILLIS) {
+        while (awaitRunning() && activeNow() - started < DOUBLE_POINTS_WAIT_MILLIS) {
             delay(AD_START_POLL_MILLIS)
             val snapshot = readPlain("double_wait_${index++}")
             if (CollectorRules.isUserShade(snapshot.foregroundPackage)) continue
@@ -5018,7 +5018,7 @@ class CollectorEngine(
         private const val BLANK_MAX_BOXES = 2
         // 20 s missed a Pangle ad that came at 21.5 s (BITWALK 2026-12-14 13:54:58).
         private const val AD_START_WAIT_MILLIS = 30_000L
-        private const val DOUBLE_AD_WAIT_MILLIS = 15_000L
+        private const val DOUBLE_POINTS_WAIT_MILLIS = 15_000L
         private const val DOUBLE_NO_AD_LIMIT = 2
         /** Cashzine: outcomes of [awaitAdStart] in which an ad really played. */
         /** "Claim rewards" on "Watch another video" at most this deep in one chain. */
