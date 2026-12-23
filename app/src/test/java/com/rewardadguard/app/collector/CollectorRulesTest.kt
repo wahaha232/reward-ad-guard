@@ -306,7 +306,7 @@ class CollectorRulesTest {
     }
 
     @Test
-    fun ahealthRewardSheetClosesWithDoneNeverTheDoubleOffer() {
+    fun ahealthRewardSheetOffersTheDoublingAdAndDone() {
         val profile = CollectorProfiles.AHEALTH
         val sheet = Snapshot(1220, 2712, 0L, profile.packageName, null, boxes = listOf(
             box("2p 已領取!", 610, 2000), box("觀看廣告後即可獲得點數", 640, 2130),
@@ -315,6 +315,18 @@ class CollectorRulesTest {
         assertEquals("完成", CollectorRules.findDone(sheet, profile)?.text)
         assertTrue(CollectorRules.rewardCandidates(sheet, profile).none { "倍" in it.text })
         assertNull(CollectorRules.findDone(sheet, CollectorProfiles.BITWALK))
+        // 2026-12-23 16:57: 17 rewards, not one 2倍點數 taken.
+        assertEquals("2倍點數", CollectorRules.findDouble(sheet, profile)?.text)
+        assertNull(CollectorRules.findDouble(sheet, CollectorProfiles.BITWALK))
+        // 睡眠: the hint also says 2倍, the button is the one to press.
+        val sleep = sheet.copy(boxes = listOf(
+            box("4p 已領取!", 610, 2000), box("僅需 30 秒廣告，點數變成 2 倍。", 610, 2130),
+            box("獲得 2 倍點數", 640, 2275), box("完成", 610, 2450)
+        ))
+        assertEquals("獲得 2 倍點數", CollectorRules.findDouble(sleep, profile)?.text)
+        // Without the received sheet, or without the offer: nothing to press.
+        assertNull(CollectorRules.findDouble(sheet.copy(boxes = listOf(box("2倍點數", 640, 2275))), profile))
+        assertNull(CollectorRules.findDouble(sheet.copy(boxes = listOf(box("8p 已領取!", 610, 2000), box("完成", 610, 2450))), profile))
     }
 
     @Test

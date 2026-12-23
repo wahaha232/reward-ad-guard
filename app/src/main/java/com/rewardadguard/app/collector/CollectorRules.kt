@@ -1014,6 +1014,16 @@ object CollectorRules {
         }
     }
 
+    /** The doubling ad offer, only on a "Np 已領取!" sheet. */
+    fun findDouble(snapshot: Snapshot, profile: AppProfile): TextBox? {
+        if (profile.doubleTerms.isEmpty() || !isRewardReceivedSheet(snapshot)) return null
+        val terms = profile.doubleTerms.map { TextMatch.normalizeLoose(it) }
+        return snapshot.boxes.firstOrNull { box ->
+            val text = TextMatch.normalizeLoose(box.text)
+            terms.any { it in text } && validTapBounds(box.bounds, snapshot.width, snapshot.height, 0.2)
+        }
+    }
+
     fun looksLikeAd(snapshot: Snapshot, profile: AppProfile): Boolean =
         adEvidence(snapshot, profile).first
 

@@ -3250,18 +3250,69 @@ class CollectorEngine(
     }
 
     /**
-     * AHEALTH's "2p 已領取!" sheet offers 2倍點數 (an ad) and 完成. Press 完成
-     * so the next button is not hidden behind it; never the ad offer.
+     * AHEALTH's "2p 已領取!" sheet offers 2倍點數 (an ad) and 完成. Take the
+     * ad once, then press 完成 so the next button is not hidden behind it.
      */
-    private suspend fun closeDoneSheet(): Boolean {
+    private suspend fun closeDoneSheet(allowDouble: Boolean = true): Boolean {
         if (profile.doneTerms.isEmpty() || !awaitRunning()) return false
         val snapshot = readPlain("done_check")
+        // The reward on this sheet may not be counted yet, hence the + 1.
+        val capped = CollectorLimits.hasUserCap(rewardLimit) && rewards + 1 >= rewardLimit
+        if (allowDouble && !capped && doubleNoAd < DOUBLE_NO_AD_LIMIT) {
+            CollectorRules.findDouble(snapshot, profile)?.let { double ->
+                watchDouble(double)
+                closeDoneSheet(allowDouble = false)
+                return true
+            }
+        }
         val done = CollectorRules.findDone(snapshot, profile) ?: return false
         val received = CollectorRules.isRewardReceivedSheet(snapshot)
         recorder.event("done_sheet", fields = mapOf("text" to done.text, "received" to received))
         actor.tap(done.bounds.centerX, done.bounds.centerY)
         delay(1_000L)
         return received
+    }
+
+    /** Times in a row that 2倍點數 brought no ad; at the limit it is left alone for this run. */
+    private var doubleNoAd = 0
+
+    /** Watch the 2倍點數 ad. It counts only when the app shows the points came in. */
+    private suspend fun watchDouble(double: TextBox) {
+        publish("看廣告領 2 倍點數")
+        recorder.event("double_points", fields = mapOf("text" to double.text))
+        rewardEvidence = false
+        taps++
+        if (!actor.tap(double.bounds.centerX, double.bounds.centerY)) return
+        val started = activeNow()
+        var index = 0
+        while (awaitRunning() && activeNow() - started < DOUBLE_AD_WAIT_MILLIS) {
+            delay(AD_START_POLL_MILLIS)
+            val snapshot = readPlain("double_wait_${index++}")
+            if (CollectorRules.isUserShade(snapshot.foregroundPackage)) continue
+            // Still the same sheet: the ad is loading, or there is none.
+            if (CollectorRules.findDouble(snapshot, profile) != null) continue
+            if (!isWrongPackage(snapshot) && !CollectorRules.looksLikeAd(snapshot, profile) &&
+                CollectorRules.hasAppChrome(snapshot, profile)
+            ) continue
+            doubleNoAd = 0
+            val outcome = handleAd(assumeAd = true, label = "double")
+            if (!awaitRunning()) return
+            var after = readPlain("double_after")
+            if (isWrongPackage(after)) {
+                recoverToApp()
+                after = readPlain("double_recovered")
+            }
+            // The offer still up means the ad paid nothing.
+            val credited = CollectorRules.findDouble(after, profile) == null &&
+                (rewardEvidence || CollectorRules.isRewardReceivedSheet(after))
+            recorder.event("double_outcome", fields = mapOf("outcome" to outcome, "credited" to credited))
+            if (outcome == "ad_closed" || outcome == "ad_ended") {
+                countOutcome(if (credited) outcome else "ad_unconfirmed")
+            }
+            return
+        }
+        doubleNoAd++
+        recorder.event("double_no_ad", fields = mapOf("count" to doubleNoAd))
     }
 
     /** LINE's 「載入中」 dialog: press its 取消 (logged as [event]); true when pressed. */
@@ -4967,6 +5018,8 @@ class CollectorEngine(
         private const val BLANK_MAX_BOXES = 2
         // 20 s missed a Pangle ad that came at 21.5 s (BITWALK 2026-12-14 13:54:58).
         private const val AD_START_WAIT_MILLIS = 30_000L
+        private const val DOUBLE_AD_WAIT_MILLIS = 15_000L
+        private const val DOUBLE_NO_AD_LIMIT = 2
         /** Cashzine: outcomes of [awaitAdStart] in which an ad really played. */
         /** "Claim rewards" on "Watch another video" at most this deep in one chain. */
         private const val CZ_MORE_VIDEO_MAX_DEPTH = 3

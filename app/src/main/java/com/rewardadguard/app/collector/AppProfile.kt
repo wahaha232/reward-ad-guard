@@ -34,6 +34,8 @@ data class AppProfile(
     val altChromeTerms: List<String> = emptyList(),
     /** The button that closes the app's "reward received" sheet (AHEALTH: 完成). */
     val doneTerms: List<String> = emptyList(),
+    /** The ad offer on that sheet that pays the reward once more (AHEALTH: 2倍點數). */
+    val doubleTerms: List<String> = emptyList(),
     val rewardTerms: List<String>,
     val avoidTerms: List<String>,
     val exactTerms: List<String> = emptyList(),
@@ -247,6 +249,8 @@ object CollectorProfiles {
             "每睡滿2小時可獲得隨機點數", "每週睡眠報告"
         ),
         doneTerms = listOf("完成"),
+        // User 2026-12-23: take the doubling ad under "3p 已領取!" too.
+        doubleTerms = listOf("2倍點數"),
         // 獲得更多積分 (睡眠 page): an ad for sleep points, 1 per 12 minutes
         // slept, up to 40 a day. The user counts it a reward (2026-11-25).
         // 2026-12-21: renamed 獲得更多點數, and the 首頁 has one too (user).
@@ -257,7 +261,8 @@ object CollectorProfiles {
             "Stock: 0", "剩餘", "取消", "返回", "兌換", "購買", "更多健康習慣", "設定",
             "分享", "邀請", "成就", "遊戲", "瀏覽遊戲", "付款記錄", "廣告也不長",
             "所以我會", "評論", "賺錢遊戲", "好友邀請", "培育植物", "立即下載", "安裝",
-            // Titles and the double-points ad offer, never buttons to press.
+            // Titles and the double-points ad offer: never a reward candidate
+            // (the offer is pressed only on the received sheet, doubleTerms).
             "領取步數點數", "步數點數", "2倍點數", "倍點數", "觀看廣告",
             // 健康短片 ("觀看 1 部健康短影音並領取點數") opens a video feed;
             // tapped at 21:00 on 2026-11-14, the run then swiped the videos.
