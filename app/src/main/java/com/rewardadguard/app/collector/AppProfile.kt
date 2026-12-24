@@ -108,6 +108,8 @@ data class AppProfile(
      * - check-in, the hourly +60 ad, Lucky Draw, floating coins, reading.
      */
     val cashzineMode: Boolean = false,
+    /** AHEALTH: after its tabs, 福利 > 培育植物 ([AhealthPlantRules]). */
+    val plantMode: Boolean = false,
     /**
      * Skip tapping a button again in the same run/tab/spot (±40 px) and same
      * text once a tap ended as changed (with 0 reward) or no_change. Enabled
@@ -247,7 +249,8 @@ object CollectorProfiles {
         altChromeTerms = listOf(
             "領取步數點數", "每500步數獲得隨機點數", "每走500步獲得隨機點數", "7天步行報告",
             "每睡滿2小時可獲得隨機點數", "每週睡眠報告"
-        ),
+        ) + AhealthPlantRules.MARKERS,
+        plantMode = true,
         doneTerms = listOf("完成"),
         // User 2026-12-23: take the doubling ad under "3p 已領取!" too.
         doubleTerms = listOf("2倍點數"),

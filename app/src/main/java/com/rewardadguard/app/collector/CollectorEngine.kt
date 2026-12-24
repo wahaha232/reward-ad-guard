@@ -558,6 +558,7 @@ class CollectorEngine(
                 }
                 }
                 if (reason == "done" && deferred.isNotEmpty()) retryDeferred()
+                if (profile.plantMode && reason == "done" && awaitRunning()) collectPlant()
                 if ((reason == "done" || reason == "limit") && awaitRunning()) returnToFirstTab()
                 }
             }
@@ -789,6 +790,7 @@ class CollectorEngine(
      * a page inside another one (HAHAGO's 任務 sits on 個人, 2026-11-14).
      */
     private suspend fun openTab(tab: String): Boolean {
+        if (profile.plantMode && !leavePlant()) return false
         if (profile.altChromeTerms.isNotEmpty()) {
             // Leave a sub-page first: it has no tab bar to tap.
             val where = readPlain("tab_${tab}_where")
@@ -991,6 +993,7 @@ class CollectorEngine(
         val answered = answeringQuestion
         answeringQuestion = false
         delay(profile.settleWaitMillis)
+        cancelDualAppChooser()
         val fg = foreground()
         val frame = reader.analyze(fg.packageName, fg.activity) { installRegion(it) }
         try {
@@ -1831,6 +1834,19 @@ class CollectorEngine(
                 deadline = activeNow() + profile.endCardTimeoutMillis
                 segmentStart = activeNow() - maxOf(profile.adMinWatchMillis, 4_000L)
                 triedX.clearNonRedirect()
+            }
+            if (cancelDualAppChooser()) {
+                // The ad starts only now; the app's page until then is not its end.
+                val started = actor.waitFor(AD_AFTER_CHOOSER_MILLIS) {
+                    foreground().let { adSurface(it.packageName, it.activity) }
+                }
+                if (!started && index == 0) {
+                    recorder.event("ad_not_loaded", message = "nothing after the dual-app sheet")
+                    return "ad_not_loaded"
+                }
+                segmentStart = activeNow()
+                lastProgressAt = segmentStart
+                deadline = maxOf(deadline, segmentStart + adTimeoutNow())
             }
             var elapsed = activeNow() - segmentStart
             val fg = foreground()
@@ -3313,6 +3329,172 @@ class CollectorEngine(
         }
         doubleNoAd++
         recorder.event("double_no_ad", fields = mapOf("count" to doubleNoAd))
+    }
+
+    // ---------------------------------------------------- AHEALTH 培育植物
+
+    /** Back out of the plant page and its sheets; its bottom is an ad banner, not the tab bar. */
+    private suspend fun leavePlant(): Boolean {
+        repeat(PLANT_REOPENS + 1) { attempt ->
+            val s = readPlain("plant_leave_$attempt")
+            if (isWrongPackage(s) || !AhealthPlantRules.onPlant(s)) return true
+            if (!awaitRunning()) return false
+            actor.back()
+            delay(1_500L)
+        }
+        return !AhealthPlantRules.onPlant(readPlain("plant_leave_check"))
+    }
+
+    private suspend fun openPlant(): Boolean {
+        if (!openTab("福利")) return false
+        val entry = AhealthPlantRules.entry(readPlain("plant_entry"))
+        if (entry == null) {
+            recorder.event("plant_entry_missing")
+            saveCurrentScreen("plant_entry_missing")
+            return false
+        }
+        plantTap(entry, "plant_open")
+        return actor.waitFor(profile.launchWaitMillis) { AhealthPlantRules.onPlant(readPlain("plant_opening")) }
+    }
+
+    private suspend fun plantTap(target: TextBox, event: String): Boolean {
+        taps++
+        recorder.event(event, fields = mapOf("text" to target.text, "x" to target.bounds.centerX, "y" to target.bounds.centerY))
+        return actor.tap(target.bounds.centerX, target.bounds.centerY)
+    }
+
+    /**
+     * 培育植物 to the end: yesterday's water, check-in, supplements (they speed
+     * growth, so before watering), all water tasks, the wheel, then watering
+     * until the water is out. Every sheet that pops up is answered on the way.
+     */
+    private suspend fun collectPlant() {
+        publish("AHEALTH：培育植物")
+        recorder.event("plant_start", fields = mapOf("rewards" to rewards))
+        if (!openPlant()) {
+            recorder.event("plant_not_opened")
+            recorder.console("[collector] 培育植物 could not be opened")
+            return
+        }
+        val end = runPlant()
+        recorder.event("plant_end", fields = mapOf("why" to end, "rewards" to rewards))
+        recorder.console("[collector] 培育植物 end=$end rewards=$rewards ads=$ads")
+        if (awaitRunning()) leavePlant()
+    }
+
+    /** Returns why it ended. */
+    private suspend fun runPlant(): String {
+        val sheets = ArrayDeque(listOf("明天的獎勵", "簽到", "營養補充品", "收集水", "隨機獎勵"))
+        val surprises = HashSet<String>()
+        var baseTaken = false
+        var wateringSince = -1L
+        var reopens = 0
+        var noAd = 0
+        var lastStep = ""
+        var same = 0
+        while (awaitRunning()) {
+            if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) return "limit"
+            val s = czScreen("plant") ?: return "lost"
+            if (!AhealthPlantRules.onPlant(s)) {
+                if (CollectorRules.looksLikeAd(s, profile)) {
+                    handleAd(assumeAd = true, label = "plant_leftover")
+                } else {
+                    reopens++
+                    if (reopens > PLANT_REOPENS || !openPlant()) return "lost"
+                }
+                continue
+            }
+            val step = AhealthPlantRules.next(s, baseTaken)
+            val water = AhealthPlantRules.water(s)
+            val key = "${step?.kind} ${step?.target?.text} $water ${sheets.size} $noAd ${AhealthPlantRules.progress(s)}"
+            same = if (key == lastStep) same + 1 else 0
+            lastStep = key
+            if (same >= PLANT_SAME_STEP_LIMIT) {
+                recorder.event("plant_stuck", fields = mapOf("step" to key))
+                saveCurrentScreen("plant_stuck")
+                if (same > PLANT_SAME_STEP_LIMIT || step?.kind == AhealthPlantRules.Kind.HOME) return "stuck"
+                actor.back()
+                delay(1_500L)
+                continue
+            }
+            if (step == null) {
+                // Still drawing, or a sheet the rules do not know: the count above leaves it.
+                delay(1_500L)
+                continue
+            }
+            val target = step.target
+            when (step.kind) {
+                AhealthPlantRules.Kind.LEAVE -> {
+                    actor.back()
+                    delay(1_200L)
+                }
+                AhealthPlantRules.Kind.PRESS -> {
+                    plantTap(target!!, "plant_press")
+                    // The wheel turns for a few seconds before its result.
+                    delay(if ("轉動轉盤" in target.text) 4_000L else 1_200L)
+                }
+                AhealthPlantRules.Kind.CLAIM, AhealthPlantRules.Kind.CLAIM_BASE -> {
+                    val pressed = plantTap(target!!, "plant_claim")
+                    if (step.kind == AhealthPlantRules.Kind.CLAIM_BASE) baseTaken = true
+                    // A press that changed nothing is seen again, not counted twice.
+                    if (pressed && same == 0) countOutcome("claimed")
+                    delay(1_500L)
+                }
+                AhealthPlantRules.Kind.AD_UNLOCKS, AhealthPlantRules.Kind.AD_PAYS -> {
+                    if (plantAd(target!!, pays = step.kind == AhealthPlantRules.Kind.AD_PAYS)) {
+                        noAd = 0
+                    } else if (++noAd >= PLANT_NO_AD_LIMIT) {
+                        // No ads for this sheet now: the next one, or the end while watering.
+                        noAd = 0
+                        recorder.event("plant_no_ad", fields = mapOf("text" to target.text))
+                        if (wateringSince >= 0L) return "no_ad"
+                        actor.back()
+                        delay(1_500L)
+                    }
+                }
+                AhealthPlantRules.Kind.HOME -> {
+                    val amount = AhealthPlantRules.surpriseAmount(s)
+                    val surprise = AhealthPlantRules.icon(s, "驚喜獎勵")
+                    val sheet = if (amount != null && surprise != null && surprises.add(amount)) {
+                        surprise
+                    } else {
+                        sheets.removeFirstOrNull()?.let { AhealthPlantRules.icon(s, it) }
+                    }
+                    if (sheet != null) {
+                        plantTap(sheet, "plant_sheet")
+                        delay(1_800L)
+                    } else if (sheets.isEmpty()) {
+                        if (wateringSince < 0L) wateringSince = activeNow()
+                        if (water == null || water < PLANT_WATER_PER_TAP) return "water_out"
+                        if (activeNow() - wateringSince >= PLANT_WATERING_MAX_MILLIS) return "watering_time"
+                        publish("AHEALTH：植物喝水，剩 ${water}g")
+                        val drink = AhealthPlantRules.icon(s, "喝水5次") ?: return "no_button"
+                        plantTap(drink, "plant_water")
+                        delay(900L)
+                    }
+                }
+            }
+        }
+        return "stopped"
+    }
+
+    /** One ad of the plant page. [pays]: its water comes in by itself. False when no ad came. */
+    private suspend fun plantAd(target: TextBox, pays: Boolean): Boolean {
+        if (!plantTap(target, "plant_ad")) return false
+        val started = activeNow()
+        while (awaitRunning() && activeNow() - started < PLANT_AD_WAIT_MILLIS) {
+            delay(1_000L)
+            cancelDualAppChooser()
+            val fg = foreground()
+            if (!adSurface(fg.packageName, fg.activity)) continue
+            val outcome = handleAd(assumeAd = true, label = "plant")
+            recorder.event("plant_ad_outcome", fields = mapOf("outcome" to outcome, "pays" to pays))
+            if (outcome == "ad_closed" || outcome == "ad_ended") {
+                if (pays) countOutcome(outcome) else ads++
+            }
+            return outcome != "ad_not_loaded" && outcome != "ad_no_fill"
+        }
+        return false
     }
 
     /** LINE's 「載入中」 dialog: press its 取消 (logged as [event]); true when pressed. */
@@ -4803,7 +4985,29 @@ class CollectorEngine(
 
     // ------------------------------------------------------------------ misc
 
+    /** The phone's Facebook 雙開 sheet over the ad: press 取消. True when it was up and is gone. */
+    private suspend fun cancelDualAppChooser(): Boolean {
+        val fg = foreground()
+        if (!CollectorRules.isDualAppChooser(fg.packageName, fg.activity) || userTouchedSinceAction()) return false
+        val sheet = reader.read(fg.packageName, fg.activity)
+        val cancel = sheet.boxes.firstOrNull { TextMatch.normalizeLoose(it.text) == "取消" } ?: return false
+        actor.authorizeAdHost(fg.packageName.orEmpty())
+        actor.tap(cancel.bounds.centerX, cancel.bounds.centerY)
+        val gone = actor.waitFor(CHOOSER_GONE_MILLIS) {
+            foreground().let { !CollectorRules.isDualAppChooser(it.packageName, it.activity) }
+        }
+        recorder.event("dual_app_chooser_cancel", fields = mapOf("gone" to gone))
+        return gone
+    }
+
+    /** An ad SDK's Activity, or another app, is in front. */
+    private fun adSurface(pkg: String?, activity: String?): Boolean =
+        (!pkg.isNullOrBlank() && pkg != profile.packageName && !CollectorRules.isUserShade(pkg)) ||
+            com.rewardadguard.app.detector.AdActivityClassifier.classify(activity, profile.packageName) ==
+            com.rewardadguard.app.detector.AdActivityClassifier.Kind.AD
+
     private suspend fun readPlain(label: String): Snapshot {
+        cancelDualAppChooser()
         val fg = foreground()
         recorder.event("capture_begin", fields = mapOf("label" to label))
         val snapshot = reader.read(fg.packageName, fg.activity)
@@ -5020,6 +5224,17 @@ class CollectorEngine(
         private const val AD_START_WAIT_MILLIS = 30_000L
         private const val DOUBLE_POINTS_WAIT_MILLIS = 15_000L
         private const val DOUBLE_NO_AD_LIMIT = 2
+        private const val CHOOSER_GONE_MILLIS = 3_000L
+        private const val AD_AFTER_CHOOSER_MILLIS = 15_000L
+        private const val PLANT_AD_WAIT_MILLIS = 20_000L
+        /** Watering pays 100g back per 150g, so 6,000g lasts over an hour; the rest waits for the next run. */
+        private const val PLANT_WATERING_MAX_MILLIS = 30L * 60_000L
+        private const val PLANT_REOPENS = 3
+        /** The same step this often in a row changes nothing: leave that sheet. */
+        private const val PLANT_SAME_STEP_LIMIT = 4
+        private const val PLANT_NO_AD_LIMIT = 2
+        /** 喝水 5 次 takes 50g; less than that is left in the can. */
+        private const val PLANT_WATER_PER_TAP = 50
         /** Cashzine: outcomes of [awaitAdStart] in which an ad really played. */
         /** "Claim rewards" on "Watch another video" at most this deep in one chain. */
         private const val CZ_MORE_VIDEO_MAX_DEPTH = 3

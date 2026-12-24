@@ -228,6 +228,13 @@ object CollectorRules {
     const val SETTINGS_PACKAGE = "com.android.settings"
 
     /** Known home screens (the phone's own launcher is also resolved at run time). */
+    /**
+     * MIUI's 請選擇要使用的應用程式 sheet: an ad opens Facebook and the phone has
+     * a dual (雙開) Facebook. 取消 lets the ad play (user, 2026-12-23).
+     */
+    fun isDualAppChooser(packageName: String?, activity: String?): Boolean =
+        packageName?.trim() == "com.miui.securitycore" && activity?.contains("XSpaceResolve") == true
+
     fun isLauncher(packageName: String?): Boolean = packageName?.trim() in LAUNCHERS
 
 
