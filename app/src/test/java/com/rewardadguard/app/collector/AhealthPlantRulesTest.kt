@@ -133,6 +133,12 @@ class AhealthPlantRulesTest {
         val used = screen("nutrition").relabel("剩下 1 次", "剩下 0 次")
         check(Kind.AD_UNLOCKS, "立即前往", used)
         check(Kind.LEAVE, null, used.relabel("立即前往", "明天可用"))
+        // After the ad (2026-12-24): the title at the left says the same as the button.
+        val ready = used.relabel("立即前往", "收集營養品")
+        check(Kind.CLAIM, "收集營養品", ready)
+        assertTrue(AhealthPlantRules.next(ready, true)!!.target!!.bounds.centerX > 800)
+        // A label nobody has seen is not "finished".
+        assertNull(AhealthPlantRules.next(used.relabel("立即前往", "新的字"), true))
     }
 
     @Test
@@ -140,6 +146,24 @@ class AhealthPlantRulesTest {
         check(Kind.AD_UNLOCKS, "觀看廣告即可轉動輪盤", screen("wheel"))
         check(Kind.PRESS, "轉動轉盤並查看獎勵", screen("wheel_ready"))
         check(Kind.LEAVE, null, screen("wheel").relabel("今天還剩 5 次機會", "今天還剩 0 次機會"))
+        // Turning: title and button are gone, the page's labels are still there.
+        val turning = screen("wheel_ready")
+        assertNull(AhealthPlantRules.next(turning.copy(boxes = turning.boxes.filter {
+            "轉盤" !in it.text && "機會" !in it.text
+        }), true))
+    }
+
+    @Test
+    fun theLeaveDialogIsClosedByItsX() {
+        val home = screen("welfare")
+        assertNull(AhealthPlantRules.exitDialogClose(home))
+        val dialog = home.copy(boxes = home.boxes + listOf(
+            TextBox("今天還能更年輕", Box(430, 866, 790, 932), TextSource.NODE),
+            TextBox("離開應用程式", Box(466, 2128, 754, 2194), TextSource.NODE)
+        ))
+        // Its X was at (185, 679) on 2026-12-24.
+        val x = AhealthPlantRules.exitDialogClose(dialog)!!.bounds
+        assertTrue("$x", kotlin.math.abs(x.centerX - 185) < 15 && kotlin.math.abs(x.centerY - 679) < 15)
     }
 
     @Test

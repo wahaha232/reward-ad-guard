@@ -790,7 +790,13 @@ class CollectorEngine(
      * a page inside another one (HAHAGO's 任務 sits on 個人, 2026-11-14).
      */
     private suspend fun openTab(tab: String): Boolean {
-        if (profile.plantMode && !leavePlant()) return false
+        if (profile.plantMode) {
+            if (!leavePlant()) return false
+            AhealthPlantRules.exitDialogClose(readPlain("exit_dialog"))?.let {
+                plantTap(it, "exit_dialog_close")
+                delay(1_200L)
+            }
+        }
         if (profile.altChromeTerms.isNotEmpty()) {
             // Leave a sub-page first: it has no tab bar to tap.
             val where = readPlain("tab_${tab}_where")
@@ -1030,6 +1036,12 @@ class CollectorEngine(
                     before,
                     label
                 )
+            }
+            if (pkg == CollectorRules.DUAL_APP_PACKAGE && cancelDualAppChooser()) {
+                // It came up after the check above; the ad follows it.
+                frame.close()
+                answeringQuestion = answered
+                return afterReward(before, candidate, expectAd, label)
             }
             if (pkg.isNotEmpty() && pkg != profile.packageName) {
                 if (isUsersApp(pkg)) {
@@ -1905,6 +1917,11 @@ class CollectorEngine(
                         // (2026-11-12 22:29); wait for it to go away instead.
                         recorder.event("shade_open_wait")
                         delay(1_500L)
+                        continue
+                    }
+                    if (pkg == CollectorRules.DUAL_APP_PACKAGE) {
+                        // The sheet came up between the check above and this frame.
+                        delay(500L)
                         continue
                     }
                     if (isUsersApp(pkg)) {
@@ -3135,6 +3152,7 @@ class CollectorEngine(
     private fun isUsersApp(foreground: String?): Boolean {
         val pkg = foreground?.trim().orEmpty()
         if (pkg.isEmpty() || pkg == profile.packageName || CollectorRules.isUserShade(pkg)) return false
+        if (pkg == CollectorRules.DUAL_APP_PACKAGE) return false
         // Our own screen is always the user looking at the run (2026-11-15
         // 03:15: its recent-messages list was read as a lottery prize).
         if (pkg == service.packageName) return true
@@ -3346,8 +3364,15 @@ class CollectorEngine(
     }
 
     private suspend fun openPlant(): Boolean {
-        if (!openTab("福利")) return false
-        val entry = AhealthPlantRules.entry(readPlain("plant_entry"))
+        var entry: TextBox? = null
+        for (attempt in 1..PLANT_ENTRY_TRIES) {
+            // A fresh start is still loading, or shows a dialog openTab closes first.
+            if (attempt > 1) delay(2_000L)
+            if (!awaitRunning()) return false
+            if (!openTab("福利")) continue
+            entry = AhealthPlantRules.entry(readPlain("plant_entry"))
+            if (entry != null) break
+        }
         if (entry == null) {
             recorder.event("plant_entry_missing")
             saveCurrentScreen("plant_entry_missing")
@@ -3385,11 +3410,16 @@ class CollectorEngine(
     /** Returns why it ended. */
     private suspend fun runPlant(): String {
         val sheets = ArrayDeque(listOf("明天的獎勵", "簽到", "營養補充品", "收集水", "隨機獎勵"))
+        // An ad can end on the plant page, so these are opened again until they say they are done.
+        val adSheets = setOf("營養補充品", "收集水", "隨機獎勵")
+        val opened = HashMap<String, Int>()
+        var openSheet: String? = null
         val surprises = HashSet<String>()
         var baseTaken = false
         var wateringSince = -1L
         var reopens = 0
         var noAd = 0
+        var wateringNoAd = 0
         var lastStep = ""
         var same = 0
         while (awaitRunning()) {
@@ -3413,6 +3443,7 @@ class CollectorEngine(
                 recorder.event("plant_stuck", fields = mapOf("step" to key))
                 saveCurrentScreen("plant_stuck")
                 if (same > PLANT_SAME_STEP_LIMIT || step?.kind == AhealthPlantRules.Kind.HOME) return "stuck"
+                openSheet?.let { sheets.remove(it) }
                 actor.back()
                 delay(1_500L)
                 continue
@@ -3425,6 +3456,7 @@ class CollectorEngine(
             val target = step.target
             when (step.kind) {
                 AhealthPlantRules.Kind.LEAVE -> {
+                    openSheet?.let { sheets.remove(it) }
                     actor.back()
                     delay(1_200L)
                 }
@@ -3444,10 +3476,11 @@ class CollectorEngine(
                     if (plantAd(target!!, pays = step.kind == AhealthPlantRules.Kind.AD_PAYS)) {
                         noAd = 0
                     } else if (++noAd >= PLANT_NO_AD_LIMIT) {
-                        // No ads for this sheet now: the next one, or the end while watering.
+                        // No ads for this sheet now: the next one, or on with the watering.
                         noAd = 0
                         recorder.event("plant_no_ad", fields = mapOf("text" to target.text))
-                        if (wateringSince >= 0L) return "no_ad"
+                        if (wateringSince >= 0L && ++wateringNoAd >= PLANT_WATERING_NO_AD_LIMIT) return "no_ad"
+                        openSheet?.let { sheets.remove(it) }
                         actor.back()
                         delay(1_500L)
                     }
@@ -3456,9 +3489,17 @@ class CollectorEngine(
                     val amount = AhealthPlantRules.surpriseAmount(s)
                     val surprise = AhealthPlantRules.icon(s, "驚喜獎勵")
                     val sheet = if (amount != null && surprise != null && surprises.add(amount)) {
+                        openSheet = null
                         surprise
                     } else {
-                        sheets.removeFirstOrNull()?.let { AhealthPlantRules.icon(s, it) }
+                        openSheet = sheets.firstOrNull()
+                        openSheet?.let { name ->
+                            val times = (opened[name] ?: 0) + 1
+                            opened[name] = times
+                            val icon = AhealthPlantRules.icon(s, name)
+                            if (icon == null || name !in adSheets || times >= PLANT_SHEET_OPENS) sheets.remove(name)
+                            icon
+                        }
                     }
                     if (sheet != null) {
                         plantTap(sheet, "plant_sheet")
@@ -5230,6 +5271,10 @@ class CollectorEngine(
         /** Watering pays 100g back per 150g, so 6,000g lasts over an hour; the rest waits for the next run. */
         private const val PLANT_WATERING_MAX_MILLIS = 30L * 60_000L
         private const val PLANT_REOPENS = 3
+        private const val PLANT_ENTRY_TRIES = 3
+        /** 10 ads a day per sheet, and a few openings that brought none. */
+        private const val PLANT_SHEET_OPENS = 14
+        private const val PLANT_WATERING_NO_AD_LIMIT = 3
         /** The same step this often in a row changes nothing: leave that sheet. */
         private const val PLANT_SAME_STEP_LIMIT = 4
         private const val PLANT_NO_AD_LIMIT = 2

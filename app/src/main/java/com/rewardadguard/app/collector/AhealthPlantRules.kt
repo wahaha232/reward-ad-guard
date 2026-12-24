@@ -68,7 +68,7 @@ object AhealthPlantRules {
 
         if (has("收集營養品")) {
             fertilizer(s)?.let { return Step(Kind.PRESS, it) }
-            return adRow(s, "觀看30秒廣告") ?: Step(Kind.LEAVE)
+            return adRow(s, "觀看30秒廣告")
         }
 
         if (has("獲取額外水分")) {
@@ -80,9 +80,11 @@ object AhealthPlantRules {
                     (BASE_WATER.matchEntire(TextMatch.normalize(box.text))?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0) >= 1.0
                 }?.let { return Step(Kind.CLAIM_BASE, it) }
             }
-            return adRow(s, "觀看廣告領取水") ?: Step(Kind.LEAVE)
+            return adRow(s, "觀看廣告領取水")
         }
 
+        // The turning wheel hides its own button: only its segments tell it from the page.
+        if (has("優質補充品")) return null
         return if (has("目前飲水量") && has("喝水5次")) Step(Kind.HOME) else null
     }
 
@@ -96,6 +98,18 @@ object AhealthPlantRules {
     /** A label on the plant page itself; the topmost, as sheets repeat some below. */
     fun icon(s: Snapshot, label: String): TextBox? =
         s.boxes.filter { loose(it) == label }.minByOrNull { it.bounds.centerY }
+
+    /**
+     * The X of AHEALTH's leave dialog (今天還能更年輕 … 離開應用程式), which Back on
+     * a tab opens. The X has no text: it is up and left of the title.
+     */
+    fun exitDialogClose(s: Snapshot): TextBox? {
+        if ("離開應用程式" !in s.looseText) return null
+        val title = s.boxes.firstOrNull { loose(it) == "今天還能更年輕" } ?: return null
+        val x = (s.width * 0.152).toInt()
+        val y = title.bounds.centerY - (s.height * 0.08).toInt()
+        return TextBox("X", Box(x - 20, y - 20, x + 20, y + 20), title.source)
+    }
 
     /** The amount on the 驚喜獎勵 icon ("30g" = choose a gift, "300g" = chosen). */
     fun surpriseAmount(s: Snapshot): String? {
@@ -119,8 +133,9 @@ object AhealthPlantRules {
     }
 
     /**
-     * The ad task's row: 立即前往 starts the ad, 明天可用 means used up, and
-     * any other label there is the claim that follows the ad (收水).
+     * The ad task's row: 立即前往 starts the ad, 明天可用 means used up, and a
+     * claim label follows the ad (收水, 收集營養品). Null for any other label:
+     * an unknown one is not "finished".
      */
     private fun adRow(s: Snapshot, title: String): Step? {
         val row = s.boxes.firstOrNull { loose(it) == title } ?: return null
@@ -129,7 +144,7 @@ object AhealthPlantRules {
                 kotlin.math.abs(it.bounds.centerY - row.bounds.centerY) < s.height * 0.04
         }.minByOrNull { kotlin.math.abs(it.bounds.centerY - row.bounds.centerY) } ?: return null
         return when (loose(button)) {
-            "明天可用" -> null
+            "明天可用" -> Step(Kind.LEAVE)
             "立即前往" -> Step(Kind.AD_UNLOCKS, button)
             in CLAIM_LABELS -> Step(Kind.CLAIM, button)
             else -> null
@@ -152,7 +167,7 @@ object AhealthPlantRules {
     private fun loose(box: TextBox): String = TextMatch.normalizeLoose(box.text)
 
     private const val RIGHT_SIDE = 0.6
-    private val CLAIM_LABELS = setOf("收水", "領取", "收取", "獲得")
+    private val CLAIM_LABELS = setOf("收水", "收集營養品", "領取", "收取", "獲得")
     private val PAID_NOTICE = Regex("隨機獎勵獲得了?")
     private val YESTERDAY_WATER = Regex("已獲得\\d+克水分")
     private val SPINS_LEFT = Regex("今天還剩(\\d+)次機會")

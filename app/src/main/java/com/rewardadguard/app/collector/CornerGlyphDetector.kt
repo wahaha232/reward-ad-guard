@@ -99,6 +99,9 @@ class CornerGlyphDetector(private val context: Context) {
         private const val CORNER_ROW_MARGIN = 32
 
         private val FROM_SCREEN_TOP = setOf(
+            // Pangle's ">>" at y ~ 101 on its end card (AHEALTH, 2026-12-24).
+            // The status bar scores 0.68 at most on 1321 recorded screens.
+            "templates/next_circle.png",
             "templates/chevron_circle.png",
             "templates/thin_chevron.png",
             "templates/thin_close.png"

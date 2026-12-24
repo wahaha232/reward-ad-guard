@@ -233,7 +233,10 @@ object CollectorRules {
      * a dual (雙開) Facebook. 取消 lets the ad play (user, 2026-12-23).
      */
     fun isDualAppChooser(packageName: String?, activity: String?): Boolean =
-        packageName?.trim() == "com.miui.securitycore" && activity?.contains("XSpaceResolve") == true
+        packageName?.trim() == DUAL_APP_PACKAGE && activity?.contains("XSpaceResolve") == true
+
+    /** Draws the dual-app sheet; nothing an ad or the user opens on purpose. */
+    const val DUAL_APP_PACKAGE = "com.miui.securitycore"
 
     fun isLauncher(packageName: String?): Boolean = packageName?.trim() in LAUNCHERS
 

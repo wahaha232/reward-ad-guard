@@ -69,7 +69,7 @@ class SkipBarGlyphTest {
         return GlyphTemplate(
             if (name.contains("close")) "close" else "next",
             decodeGrayPng(asset.readBytes()),
-            fromScreenTop = name in setOf("chevron_circle.png", "thin_chevron.png", "thin_close.png")
+            fromScreenTop = name in setOf("next_circle.png", "chevron_circle.png", "thin_chevron.png", "thin_close.png")
         )
     }
 
@@ -83,6 +83,20 @@ class SkipBarGlyphTest {
         assertTrue("hits=$hits", hit != null)
         assertTrue("$hit", kotlin.math.abs(hit!!.bounds.centerX - 1132) < 30)
         assertTrue("$hit", kotlin.math.abs(hit.bounds.centerY - 88) < 30)
+    }
+
+    @Test
+    fun panglesSecondSkipAtTheVeryTopIsFound() {
+        // AHEALTH 2026-12-24: the end card's ">>" at (1140, 101) began above
+        // the corner region, and each of these ads was waited out for minutes.
+        val matcher = CornerGlyphMatcher(listOf(template("next_circle.png")))
+        val hits = matcher.find(screen("glyph-fixtures/pangle_next_top_portrait.gray.gz"))
+        val hit = hits.firstOrNull { it.kind == "next" }
+        assertTrue("hits=$hits", hit != null)
+        assertTrue("$hit", kotlin.math.abs(hit!!.bounds.centerX - 1140) < 30)
+        assertTrue("$hit", kotlin.math.abs(hit.bounds.centerY - 101) < 30)
+        val plain = matcher.find(screen("glyph-fixtures/line_splash_portrait.gray.gz"))
+        assertFalse("hits=$plain", plain.any { it.kind == "next" })
     }
 
     @Test
