@@ -1827,6 +1827,11 @@ class CollectorEngine(
         var sawSdkPage = false
         var leftMoreVideoDialog = false
         var molocoExtended = false
+        // Frames of a real ad, and whether the dual-app sheet came before them.
+        var adFrames = 0
+        var sawChooser = false
+        var pipChecked = false
+        var systemSurfaces = 0
 
         while (true) {
             if (!awaitRunning()) return "stopped"
@@ -1841,6 +1846,7 @@ class CollectorEngine(
                 if (!adSeen || backPresses >= profile.maxBackPresses) break
                 backPresses++
                 recorder.event("ad_back", fields = mapOf("count" to backPresses))
+                if (backPresses == 1) saveCurrentScreen("${label}_ad_back")
                 actor.back()
                 delay(2_000L)
                 deadline = activeNow() + profile.endCardTimeoutMillis
@@ -1849,10 +1855,14 @@ class CollectorEngine(
             }
             if (cancelDualAppChooser()) {
                 // The ad starts only now; the app's page until then is not its end.
+                sawChooser = true
                 val started = actor.waitFor(AD_AFTER_CHOOSER_MILLIS) {
-                    foreground().let { adSurface(it.packageName, it.activity) }
+                    foreground().let {
+                        adSurface(it.packageName, it.activity) ||
+                            CollectorRules.isDualAppChooser(it.packageName, it.activity)
+                    }
                 }
-                if (!started && index == 0) {
+                if (!started && adFrames == 0) {
                     recorder.event("ad_not_loaded", message = "nothing after the dual-app sheet")
                     return "ad_not_loaded"
                 }
@@ -1865,6 +1875,13 @@ class CollectorEngine(
             val frame = reader.analyze(fg.packageName, fg.activity) { installRegion(it) }
             try {
                 val snapshot = frame.snapshot
+                if (snapshot.foregroundPackage?.trim() == CollectorRules.DUAL_APP_PACKAGE) {
+                    // The sheet came up between the check above and this frame.
+                    sawChooser = true
+                    delay(500L)
+                    continue
+                }
+                if (adSurface(snapshot.foregroundPackage, snapshot.foregroundActivity)) adFrames++
                 if (index == 0) recorder.shot(frame.bitmap, "${label}_ad_first")
                 index++
                 lastAdFrameAt = activeNow()
@@ -1919,11 +1936,6 @@ class CollectorEngine(
                         delay(1_500L)
                         continue
                     }
-                    if (pkg == CollectorRules.DUAL_APP_PACKAGE) {
-                        // The sheet came up between the check above and this frame.
-                        delay(500L)
-                        continue
-                    }
                     if (isUsersApp(pkg)) {
                         // The user went to another app or home: step aside.
                         if (!yieldToUser(pkg)) return "stopped"
@@ -1931,6 +1943,16 @@ class CollectorEngine(
                     }
                     if (CollectorRules.isSystemPackage(pkg)) {
                         recorder.event("ad_system_surface", fields = mapOf("package" to pkg))
+                        systemSurfaces++
+                        if (systemSurfaces == 1) recorder.shot(frame.bitmap, "${label}_ad_system")
+                        if (pkg == "android" && systemSurfaces <= MAX_SYSTEM_DIALOG_BACKS) {
+                            // A system dialog: launching the app leaves it up
+                            // (CASHZINE 2026-12-25 00:46, 42 times in a row).
+                            actor.authorizeBack(pkg)
+                            actor.back()
+                            delay(1_200L)
+                            continue
+                        }
                         actor.launch(profile.packageName)
                         delay(1_200L)
                         continue
@@ -2026,6 +2048,11 @@ class CollectorEngine(
                 if (adSeen && elapsed >= AD_END_GRACE_MILLIS &&
                     CollectorRules.hasAppChrome(snapshot, profile) && !adNow
                 ) {
+                    if (sawChooser && adFrames == 0) {
+                        // Only the dual-app sheet was seen: no ad played (AHEALTH 2026-12-25).
+                        recorder.event("ad_not_loaded", message = "app page after the dual-app sheet")
+                        return "ad_not_loaded"
+                    }
                     recorder.event("ad_ended", fields = mapOf("elapsed" to elapsed))
                     recorder.shot(frame.bitmap, "${label}_ad_end")
                     return "ad_ended"
@@ -2225,6 +2252,11 @@ class CollectorEngine(
                     }
                     if (closed) break
                     if (tappedAny) continue
+                }
+
+                if (adSeen && !pipChecked && elapsed >= FLOATING_VIDEO_CHECK_MILLIS) {
+                    pipChecked = true
+                    if (moveFloatingVideo()) continue
                 }
 
                 // On Cashzine's own pages the banner's download icon is not a
@@ -3294,7 +3326,10 @@ class CollectorEngine(
         val capped = CollectorLimits.hasUserCap(rewardLimit) && rewards + 1 >= rewardLimit
         if (allowDouble && !capped && doubleNoAd < DOUBLE_NO_AD_LIMIT) {
             CollectorRules.findDouble(snapshot, profile)?.let { double ->
-                watchDouble(double)
+                if (!watchDouble(double) && awaitRunning()) {
+                    // The next try often brings one (培育植物, 2026-12-25).
+                    CollectorRules.findDouble(readPlain("double_again"), profile)?.let { watchDouble(it) }
+                }
                 closeDoneSheet(allowDouble = false)
                 return true
             }
@@ -3310,13 +3345,13 @@ class CollectorEngine(
     /** Times in a row that 2倍點數 brought no ad; at the limit it is left alone for this run. */
     private var doubleNoAd = 0
 
-    /** Watch the 2倍點數 ad. It counts only when the app shows the points came in. */
-    private suspend fun watchDouble(double: TextBox) {
+    /** Watch the 2倍點數 ad; false when none came. It counts only when the app shows the points came in. */
+    private suspend fun watchDouble(double: TextBox): Boolean {
         publish("看廣告領 2 倍點數")
         recorder.event("double_points", fields = mapOf("text" to double.text))
         rewardEvidence = false
         taps++
-        if (!actor.tap(double.bounds.centerX, double.bounds.centerY)) return
+        if (!actor.tap(double.bounds.centerX, double.bounds.centerY)) return false
         val started = activeNow()
         var index = 0
         while (awaitRunning() && activeNow() - started < DOUBLE_POINTS_WAIT_MILLIS) {
@@ -3328,9 +3363,10 @@ class CollectorEngine(
             if (!isWrongPackage(snapshot) && !CollectorRules.looksLikeAd(snapshot, profile) &&
                 CollectorRules.hasAppChrome(snapshot, profile)
             ) continue
-            doubleNoAd = 0
             val outcome = handleAd(assumeAd = true, label = "double")
-            if (!awaitRunning()) return
+            if (!awaitRunning()) return true
+            if (outcome == "ad_not_loaded") break
+            doubleNoAd = 0
             var after = readPlain("double_after")
             if (isWrongPackage(after)) {
                 recoverToApp()
@@ -3343,10 +3379,11 @@ class CollectorEngine(
             if (outcome == "ad_closed" || outcome == "ad_ended") {
                 countOutcome(if (credited) outcome else "ad_unconfirmed")
             }
-            return
+            return true
         }
         doubleNoAd++
         recorder.event("double_no_ad", fields = mapOf("count" to doubleNoAd))
+        return false
     }
 
     // ---------------------------------------------------- AHEALTH 培育植物
@@ -3413,6 +3450,8 @@ class CollectorEngine(
         // An ad can end on the plant page, so these are opened again until they say they are done.
         val adSheets = setOf("營養補充品", "收集水", "隨機獎勵")
         val opened = HashMap<String, Int>()
+        val dry = HashMap<String, Int>()
+        var lastWater: Int? = null
         var openSheet: String? = null
         val surprises = HashSet<String>()
         var baseTaken = false
@@ -3442,6 +3481,14 @@ class CollectorEngine(
             if (same >= PLANT_SAME_STEP_LIMIT) {
                 recorder.event("plant_stuck", fields = mapOf("step" to key))
                 saveCurrentScreen("plant_stuck")
+                if (step?.kind == AhealthPlantRules.Kind.HOME && reopens < PLANT_REOPENS) {
+                    // 喝水 stopped answering (2026-12-25 15:14): open the page again.
+                    reopens++
+                    lastStep = ""
+                    leavePlant()
+                    if (!openPlant()) return "lost"
+                    continue
+                }
                 if (same > PLANT_SAME_STEP_LIMIT || step?.kind == AhealthPlantRules.Kind.HOME) return "stuck"
                 openSheet?.let { sheets.remove(it) }
                 actor.back()
@@ -3473,14 +3520,25 @@ class CollectorEngine(
                     delay(1_500L)
                 }
                 AhealthPlantRules.Kind.AD_UNLOCKS, AhealthPlantRules.Kind.AD_PAYS -> {
-                    if (plantAd(target!!, pays = step.kind == AhealthPlantRules.Kind.AD_PAYS)) {
+                    val watering = wateringSince >= 0L
+                    if (watering && wateringNoAd >= PLANT_WATERING_NO_AD_LIMIT) {
+                        // Ads have run out; the watering itself needs none.
+                        actor.back()
+                        delay(1_500L)
+                    } else if (plantAd(target!!, pays = step.kind == AhealthPlantRules.Kind.AD_PAYS)) {
                         noAd = 0
+                        wateringNoAd = 0
                     } else if (++noAd >= PLANT_NO_AD_LIMIT) {
                         // No ads for this sheet now: the next one, or on with the watering.
                         noAd = 0
                         recorder.event("plant_no_ad", fields = mapOf("text" to target.text))
-                        if (wateringSince >= 0L && ++wateringNoAd >= PLANT_WATERING_NO_AD_LIMIT) return "no_ad"
-                        openSheet?.let { sheets.remove(it) }
+                        if (watering) wateringNoAd++
+                        openSheet?.takeIf { sheets.remove(it) }?.let { name ->
+                            // Ads come and go: once more after the other sheets.
+                            val rounds = (dry[name] ?: 0) + 1
+                            dry[name] = rounds
+                            if (rounds < PLANT_DRY_ROUNDS) sheets.addLast(name)
+                        }
                         actor.back()
                         delay(1_500L)
                     }
@@ -3510,6 +3568,8 @@ class CollectorEngine(
                         if (activeNow() - wateringSince >= PLANT_WATERING_MAX_MILLIS) return "watering_time"
                         publish("AHEALTH：植物喝水，剩 ${water}g")
                         val drink = AhealthPlantRules.icon(s, "喝水5次") ?: return "no_button"
+                        if (water != lastWater) reopens = 0
+                        lastWater = water
                         plantTap(drink, "plant_water")
                         delay(900L)
                     }
@@ -5041,9 +5101,42 @@ class CollectorEngine(
         return gone
     }
 
+    /**
+     * The user's floating video window sat over an ad's X and >> and two ads
+     * held BITWALK for 16 minutes (2026-12-26 01:25). Moves it down the side.
+     * The window list is asked for only here: kept on, it slows the phone.
+     */
+    private suspend fun moveFloatingVideo(): Boolean {
+        if (userTouchedSinceAction()) return false
+        val before = service.serviceInfo?.flags ?: return false
+        fun setFlags(value: Int) = runCatching {
+            service.serviceInfo = service.serviceInfo.apply { flags = value }
+        }
+        val (width, height) = foregroundSize()
+        val drag = try {
+            setFlags(before or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)
+            delay(500L)
+            runCatching { service.windows }.getOrNull().orEmpty()
+                .filter { it.isInPictureInPictureMode }
+                .firstNotNullOfOrNull { window ->
+                    val r = android.graphics.Rect().also { window.getBoundsInScreen(it) }
+                    CollectorRules.floatingVideoDrag(Box(r.left, r.top, r.right, r.bottom), width, height)
+                }
+        } finally {
+            setFlags(before)
+        } ?: return false
+        val (x, fromY, toY) = drag
+        val moved = actor.swipe(x, fromY, x, toY, 700L)
+        recorder.event("floating_video_moved", fields = mapOf("x" to x, "from" to fromY, "to" to toY, "ok" to moved))
+        publish("浮動影片擋住廣告的關閉鈕，已往下移")
+        delay(1_000L)
+        return moved
+    }
+
     /** An ad SDK's Activity, or another app, is in front. */
     private fun adSurface(pkg: String?, activity: String?): Boolean =
-        (!pkg.isNullOrBlank() && pkg != profile.packageName && !CollectorRules.isUserShade(pkg)) ||
+        (!pkg.isNullOrBlank() && pkg != profile.packageName && !CollectorRules.isUserShade(pkg) &&
+            pkg != CollectorRules.DUAL_APP_PACKAGE) ||
             com.rewardadguard.app.detector.AdActivityClassifier.classify(activity, profile.packageName) ==
             com.rewardadguard.app.detector.AdActivityClassifier.Kind.AD
 
@@ -5264,9 +5357,10 @@ class CollectorEngine(
         // 20 s missed a Pangle ad that came at 21.5 s (BITWALK 2026-12-14 13:54:58).
         private const val AD_START_WAIT_MILLIS = 30_000L
         private const val DOUBLE_POINTS_WAIT_MILLIS = 15_000L
-        private const val DOUBLE_NO_AD_LIMIT = 2
+        private const val DOUBLE_NO_AD_LIMIT = 6
         private const val CHOOSER_GONE_MILLIS = 3_000L
-        private const val AD_AFTER_CHOOSER_MILLIS = 15_000L
+        /** 4 s at most from 取消 to the ad on 2026-12-25. */
+        private const val AD_AFTER_CHOOSER_MILLIS = 10_000L
         private const val PLANT_AD_WAIT_MILLIS = 20_000L
         /** Watering pays 100g back per 150g, so 6,000g lasts over an hour; the rest waits for the next run. */
         private const val PLANT_WATERING_MAX_MILLIS = 30L * 60_000L
@@ -5274,7 +5368,10 @@ class CollectorEngine(
         private const val PLANT_ENTRY_TRIES = 3
         /** 10 ads a day per sheet, and a few openings that brought none. */
         private const val PLANT_SHEET_OPENS = 14
-        private const val PLANT_WATERING_NO_AD_LIMIT = 3
+        private const val PLANT_WATERING_NO_AD_LIMIT = 4
+        private const val PLANT_DRY_ROUNDS = 2
+        private const val MAX_SYSTEM_DIALOG_BACKS = 3
+        private const val FLOATING_VIDEO_CHECK_MILLIS = 40_000L
         /** The same step this often in a row changes nothing: leave that sheet. */
         private const val PLANT_SAME_STEP_LIMIT = 4
         private const val PLANT_NO_AD_LIMIT = 2

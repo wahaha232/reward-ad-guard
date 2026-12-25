@@ -53,6 +53,34 @@ class CashzineFixes20261218Test {
         assertTrue(CashzineRules.awarded(s))
     }
 
+    /** 2026-12-25 00:33 and 00:38: ribbon covered again, an ad offer and no OK. */
+    @Test
+    fun awardedDialogWithAnAdOfferIsRecognisedWithoutItsRibbon() {
+        for (offer in listOf("Win double rewards", "Watch videos + 7 coins", "Win 51 coins")) {
+            val s = snap(
+                ocr("+ 16 coins", 460, 870, 760, 940),
+                ocr(offer, 380, 1050, 850, 1115),
+                ocr("My balance:12345Coins", 320, 1190, 900, 1250),
+                activity = "com.novelah.page.home.HomeActivity"
+            )
+            assertTrue(offer, CashzineRules.awarded(s))
+            assertTrue(offer, CashzineRules.extraAdOffer(s) != null)
+        }
+        // The +60 sheet with its title covered has no amount of its own.
+        assertFalse(CashzineRules.awarded(snap(
+            ocr("Watch videos + 60 coins", 330, 1200, 900, 1260),
+            ocr("My balance:10790Coins", 330, 1300, 900, 1360)
+        )))
+    }
+
+    @Test
+    fun floatingVideoIsMovedOnlyWhenItIsAtTheTop() {
+        // BITWALK 2026-12-26: parked half off the right edge, over the X at (1129, 222).
+        val drag = CollectorRules.floatingVideoDrag(Box(1110, 155, 1800, 555), 1220, 2712)!!
+        assertTrue("$drag", drag.first in 1110..1219 && drag.second in 155..555 && drag.third > 1200)
+        assertTrue(CollectorRules.floatingVideoDrag(Box(500, 1700, 1200, 2100), 1220, 2712) == null)
+    }
+
     @Test
     fun watchVideosDialogIsNotAnAwardedDialog() {
         val s = snap(

@@ -238,6 +238,19 @@ object CollectorRules {
     /** Draws the dual-app sheet; nothing an ad or the user opens on purpose. */
     const val DUAL_APP_PACKAGE = "com.miui.securitycore"
 
+    /**
+     * Drag (x, fromY, toY) that takes a floating video window (picture in
+     * picture) off the band where ads draw their X and >>; null when it is not
+     * there. Straight down: the window stays at the side the user put it.
+     */
+    fun floatingVideoDrag(window: Box, width: Int, height: Int): Triple<Int, Int, Int>? {
+        val left = window.left.coerceIn(0, width)
+        val right = window.right.coerceIn(0, width)
+        if (right - left < 20 || window.top > height * 0.22 || window.bottom <= 0) return null
+        val fromY = (window.top.coerceAtLeast(0) + window.bottom) / 2
+        return Triple((left + right) / 2, fromY, (height * 0.6).toInt())
+    }
+
     fun isLauncher(packageName: String?): Boolean = packageName?.trim() in LAUNCHERS
 
 

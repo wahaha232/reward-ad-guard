@@ -394,7 +394,17 @@ object CashzineRules {
         // just as specific.
         val text = snapshot.looseText
         if (AWARD_NOTE.any { it in text }) return true
-        return "mybalance" in text && AWARD_AMOUNT.containsMatchIn(snapshot.text) && okButton(snapshot) != null
+        if ("mybalance" !in text || !AWARD_AMOUNT.containsMatchIn(snapshot.text)) return false
+        // 2026-12-25 00:33: a coin's and a tier's dialog have an ad offer and no
+        // OK. The amount on its own line above the offer tells them from the
+        // plain "Watch videos + 60 coins" sheet.
+        return okButton(snapshot) != null || snapshot.boxes.any { amount ->
+            AWARD_AMOUNT.matches(amount.text.trim()) && snapshot.boxes.any {
+                val v = loose(it.text)
+                ("doublerewards" in v || v.startsWith("watchvideos") || (v.startsWith("win") && v.endsWith("coins"))) &&
+                    it.bounds.centerY - amount.bounds.centerY in 1..(snapshot.height * 0.12).toInt()
+            }
+        }
     }
 
     private val AWARD_NOTE = listOf("gototheeventpage", "participateinotherevents")
