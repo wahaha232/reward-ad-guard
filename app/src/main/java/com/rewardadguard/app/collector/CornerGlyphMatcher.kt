@@ -93,8 +93,14 @@ class GrayImage(val width: Int, val height: Int, val pixels: ByteArray) {
  * [fromScreenTop]: search the top-right corner from y = 0 instead of below the
  * status bar. Only for large, distinctive glyphs (Mintegral's ">" circle sits
  * at y = 45..134); small ones would match status-bar icons.
+ * [alsoLeft]: a "next" glyph that is searched in the top-left corner too.
  */
-data class GlyphTemplate(val kind: String, val image: GrayImage, val fromScreenTop: Boolean = false)
+data class GlyphTemplate(
+    val kind: String,
+    val image: GrayImage,
+    val fromScreenTop: Boolean = false,
+    val alsoLeft: Boolean = false
+)
 
 /** One template match: where it was found and with what confidence. */
 data class GlyphHit(
@@ -187,8 +193,8 @@ class CornerGlyphMatcher(
             val coarse = scaled.coarse
 
             for ((regionIndex, cornerRegion) in regions.withIndex()) {
-                // `>>` skip arrows only ever sit top-right (vision.py).
-                if (template.kind == "next" && regionIndex == 1) continue
+                // `>>` skip arrows sit top-right (vision.py); only "▶|" is also top-left.
+                if (template.kind == "next" && regionIndex == 1 && !template.alsoLeft) continue
                 val region = if (template.fromScreenTop && regionIndex == 0) {
                     Box(cornerRegion.left, 0, cornerRegion.right, cornerRegion.bottom)
                 } else {

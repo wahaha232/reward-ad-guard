@@ -41,6 +41,10 @@ class FloatingControls(private val service: AccessibilityService) {
     private var statusDot: View? = null
     private var statusText: TextView? = null
     private var pauseButton: TextView? = null
+    private var params: WindowManager.LayoutParams? = null
+    /** The panel's own top while it is parked out of a tap's way, else null. */
+    private var homeY: Int? = null
+    private var parkedY = 0
 
     /** Shows, updates or hides the panel for [state]; safe from any thread. */
     fun render(state: CollectorController.State) {
@@ -170,6 +174,9 @@ class FloatingControls(private val service: AccessibilityService) {
         if (!added) return
         android.util.Log.i(TAG, "floating panel shown at ${lp.x},${lp.y}")
         panel = layout
+        params = lp
+        homeY = null
+        active = this
         statusDot = dot
         statusText = status
         pauseButton = pause
@@ -199,9 +206,41 @@ class FloatingControls(private val service: AccessibilityService) {
         bounds = Box(at[0], at[1], at[0] + view.width, at[1] + view.height)
     }
 
+    /** Slides the panel up or down, off the tap at height [y]. */
+    private fun park(y: Int) {
+        val view = panel ?: return
+        val lp = params ?: return
+        val manager = service.getSystemService(WindowManager::class.java) ?: return
+        if (homeY == null) homeY = lp.y
+        parkedY = parkTop(view.height, screenSize(manager).second, y)
+        moveTo(view, lp, manager, parkedY)
+    }
+
+    /** Back where the user keeps it, unless they dragged it meanwhile. */
+    private fun unpark() {
+        val home = homeY ?: return
+        homeY = null
+        val view = panel ?: return
+        val lp = params ?: return
+        val manager = service.getSystemService(WindowManager::class.java) ?: return
+        if (lp.y == parkedY) moveTo(view, lp, manager, home)
+    }
+
+    private fun moveTo(view: View, lp: WindowManager.LayoutParams, manager: WindowManager, y: Int) {
+        val shift = y - lp.y
+        lp.y = y
+        if (runCatching { manager.updateViewLayout(view, lp) }.isSuccess) {
+            // The window moves a moment later; its new place is already known.
+            bounds = bounds?.let { Box(it.left, it.top + shift, it.right, it.bottom + shift) }
+        }
+    }
+
     private fun hideNow() {
         val view = panel ?: return
         panel = null
+        params = null
+        homeY = null
+        if (active === this) active = null
         statusDot = null
         statusText = null
         pauseButton = null
@@ -324,8 +363,42 @@ class FloatingControls(private val service: AccessibilityService) {
         var bounds: Box? = null
             internal set
 
+        @Volatile
+        private var active: FloatingControls? = null
+
+        private const val COVER_MARGIN = 24
+        private const val MOVE_WAIT_MILLIS = 500L
+        private const val MOVE_SETTLE_MILLIS = 150L
+
+        /**
+         * Moves the panel out of the way of a tap at (x, y). It used to win:
+         * CASHZINE's Offer tab was under it for a whole run, and so was the X
+         * of an ad that then stayed for 8 minutes (2026-12-26 / 27). False when
+         * the panel still covers the spot. [stepBack] undoes it.
+         */
+        suspend fun stepAside(x: Int, y: Int): Boolean {
+            val controls = active ?: return false
+            controls.main.post { controls.park(y) }
+            kotlinx.coroutines.withTimeoutOrNull(MOVE_WAIT_MILLIS) {
+                while (covers(x, y)) kotlinx.coroutines.delay(20L)
+            }
+            if (covers(x, y)) return false
+            kotlinx.coroutines.delay(MOVE_SETTLE_MILLIS)
+            return true
+        }
+
+        fun stepBack() {
+            active?.let { it.main.post { it.unpark() } }
+        }
+
+        /** A top for the panel that keeps it clear of height [y]: mid-page, away from corners and tabs. */
+        fun parkTop(panelHeight: Int, screenHeight: Int, y: Int): Int {
+            val low = (screenHeight * 0.62).toInt()
+            return if (y in (low - COVER_MARGIN)..(low + panelHeight + COVER_MARGIN)) (screenHeight * 0.35).toInt() else low
+        }
+
         /** True when (x, y) would land on the panel (with a small margin). */
-        fun covers(x: Int, y: Int, margin: Int = 24): Boolean {
+        fun covers(x: Int, y: Int, margin: Int = COVER_MARGIN): Boolean {
             val box = bounds ?: return false
             return x in (box.left - margin)..(box.right + margin) && y in (box.top - margin)..(box.bottom + margin)
         }

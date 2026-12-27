@@ -23,6 +23,19 @@ class FloatingControlsTest {
     }
 
     @Test
+    fun theParkedPanelIsClearOfTheTap() {
+        // Portrait and landscape; the Offer tab (195) and the InMobi X (510) of 2026-12-26 / 27 among them.
+        for ((screen, height) in listOf(2712 to 110, 1220 to 110)) {
+            for (y in 0..screen step 5) {
+                val top = FloatingControls.parkTop(height, screen, y)
+                FloatingControls.bounds = Box(80, top, 700, top + height)
+                assertFalse("screen=$screen y=$y", FloatingControls.covers(400, y))
+                assertTrue(top + height <= screen)
+            }
+        }
+    }
+
+    @Test
     fun noPanelNoRestriction() {
         assertFalse(FloatingControls.covers(70, 1300))
     }

@@ -240,6 +240,8 @@ class CollectorEngine(
                     val attempts = HashMap<String, Int>()
                     val infoHits = HashMap<String, Int>()
                     val stuckStreak = HashMap<String, Int>()
+                    var unchangedTaps = 0
+                    var unchangedRestarted = false
                     var index = 0
                     while (awaitRunning() && index < iterationLimit) {
                         if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) {
@@ -493,6 +495,21 @@ class CollectorEngine(
                                     "outcome" to outcome
                                 )
                             )
+                        }
+                        unchangedTaps = if (rewards == rewardsBefore && outcome == "changed") unchangedTaps + 1 else 0
+                        if (profile.lineRules && unchangedTaps >= LINE_UNCHANGED_TAPS) {
+                            // A loading ring stayed over the page and ate every tap
+                            // on 獲得票券 (2026-12-27 14:18, six in a row).
+                            unchangedTaps = 0
+                            recorder.event("line_page_blocked", fields = mapOf("text" to candidate.text))
+                            if (unchangedRestarted) {
+                                attempts[key] = profile.maxRepeatPerTarget
+                                deferReward(tab, candidate, outcome)
+                            } else {
+                                unchangedRestarted = true
+                                restartAppClean("line_page_blocked")
+                                if (!openTab(tab)) break
+                            }
                         }
                         if (rewards > rewardsBefore || outcome == "claimed" || outcome == "confirmed") scrolled = 0
                         delay(AFTER_REWARD_DELAY_MILLIS)
@@ -802,6 +819,15 @@ class CollectorEngine(
             val where = readPlain("tab_${tab}_where")
             if (CollectorRules.onSubPage(where, profile)) {
                 recorder.event("leave_sub_page", fields = mapOf("tab" to tab))
+                actor.back()
+                delay(1_500L)
+            } else if (!isWrongPackage(where) && !CollectorRules.hasAppChrome(where, profile) &&
+                !CollectorRules.looksLikeAd(where, profile)
+            ) {
+                // HAHAGO 2026-12-27: 補領 opened a page without its known title
+                // or tabs, and every tab was then "not found" until the run ended.
+                recorder.event("leave_unknown_page", fields = mapOf("tab" to tab))
+                saveCurrentScreen("unknown_page")
                 actor.back()
                 delay(1_500L)
             }
@@ -1791,7 +1817,7 @@ class CollectorEngine(
         var adSeen = assumeAd
         var closed = false
         var index = 0
-        val triedX = CollectorRules.TriedCloseSpots()
+        val triedX = CollectorRules.TriedCloseSpots(redirectsAllowed = 1)
         // A next-ad tap that opened another app is never repeated in this ad.
         val redirectingNext = CollectorRules.TriedCloseSpots(tolerancePx = NEXT_REDIRECT_TOLERANCE_PX)
         var nextClicks = 0
@@ -3392,6 +3418,11 @@ class CollectorEngine(
     private suspend fun leavePlant(): Boolean {
         repeat(PLANT_REOPENS + 1) { attempt ->
             val s = readPlain("plant_leave_$attempt")
+            if (AhealthPlantRules.exitDialogClose(s) != null) {
+                // A sheet over 首頁: Back only opens and closes this dialog.
+                restartAppClean("plant_exit_dialog")
+                return true
+            }
             if (isWrongPackage(s) || !AhealthPlantRules.onPlant(s)) return true
             if (!awaitRunning()) return false
             actor.back()
@@ -3471,6 +3502,17 @@ class CollectorEngine(
                     reopens++
                     if (reopens > PLANT_REOPENS || !openPlant()) return "lost"
                 }
+                continue
+            }
+            if (AhealthPlantRules.exitDialogClose(s) != null) {
+                // The page is gone from under its sheet, so Back asks to leave the app.
+                recorder.event("plant_exit_dialog")
+                reopens++
+                if (reopens > PLANT_REOPENS) return "lost"
+                restartAppClean("plant_exit_dialog")
+                openSheet = null
+                lastStep = ""
+                same = 0
                 continue
             }
             val step = AhealthPlantRules.next(s, baseTaken)
@@ -3590,6 +3632,11 @@ class CollectorEngine(
             if (!adSurface(fg.packageName, fg.activity)) continue
             val outcome = handleAd(assumeAd = true, label = "plant")
             recorder.event("plant_ad_outcome", fields = mapOf("outcome" to outcome, "pays" to pays))
+            if (outcome == "ad_stuck" || outcome == "ad_timeout") {
+                // Still on screen: waiting for it again took 2 minutes a round (2026-12-26).
+                restartAppClean("plant_$outcome")
+                return true
+            }
             if (outcome == "ad_closed" || outcome == "ad_ended") {
                 if (pays) countOutcome(outcome) else ads++
             }
@@ -3929,7 +3976,9 @@ class CollectorEngine(
             val snapshot = czScreen("${label}_close_$attempt") ?: return false
             if (!CashzineRules.awarded(snapshot)) return true
             if (attempt == 0) delay(1_500L)
-            val ok = CashzineRules.okButton(snapshot)
+            // One press: the OK can belong to a dialog under this one
+            // (2026-12-26 15:52, pressed 14 times in a row for nothing).
+            val ok = CashzineRules.okButton(snapshot).takeIf { attempt == 0 }
             if (ok != null) {
                 czTap(ok, "cz_award_ok")
             } else {
@@ -5364,7 +5413,8 @@ class CollectorEngine(
         private const val PLANT_AD_WAIT_MILLIS = 20_000L
         /** Watering pays 100g back per 150g, so 6,000g lasts over an hour; the rest waits for the next run. */
         private const val PLANT_WATERING_MAX_MILLIS = 30L * 60_000L
-        private const val PLANT_REOPENS = 3
+        private const val PLANT_REOPENS = 5
+        private const val LINE_UNCHANGED_TAPS = 3
         private const val PLANT_ENTRY_TRIES = 3
         /** 10 ads a day per sheet, and a few openings that brought none. */
         private const val PLANT_SHEET_OPENS = 14
