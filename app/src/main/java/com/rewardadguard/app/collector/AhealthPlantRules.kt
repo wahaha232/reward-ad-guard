@@ -141,7 +141,10 @@ object AhealthPlantRules {
         val row = s.boxes.firstOrNull { loose(it) == title } ?: return null
         val button = s.boxes.filter {
             it.bounds.centerX > s.width * RIGHT_SIDE &&
-                kotlin.math.abs(it.bounds.centerY - row.bounds.centerY) < s.height * 0.04
+                kotlin.math.abs(it.bounds.centerY - row.bounds.centerY) < s.height * 0.04 &&
+                // The sheet can lie over 首頁, whose labels stay in the node tree
+                // ("80 分鐘" sat nearer to the row than its button, 2026-12-26).
+                loose(it) in ROW_LABELS
         }.minByOrNull { kotlin.math.abs(it.bounds.centerY - row.bounds.centerY) } ?: return null
         return when (loose(button)) {
             "明天可用" -> Step(Kind.LEAVE)
@@ -168,6 +171,7 @@ object AhealthPlantRules {
 
     private const val RIGHT_SIDE = 0.6
     private val CLAIM_LABELS = setOf("收水", "收集營養品", "領取", "收取", "獲得")
+    private val ROW_LABELS = CLAIM_LABELS + setOf("明天可用", "立即前往")
     private val PAID_NOTICE = Regex("隨機獎勵獲得了?")
     private val YESTERDAY_WATER = Regex("已獲得\\d+克水分")
     private val SPINS_LEFT = Regex("今天還剩(\\d+)次機會")

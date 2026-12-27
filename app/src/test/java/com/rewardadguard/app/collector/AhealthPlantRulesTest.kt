@@ -120,6 +120,15 @@ class AhealthPlantRulesTest {
     }
 
     @Test
+    fun aLabelOfThePageBelowIsNotTheRowsButton() {
+        // 2026-12-26 19:40: the sheet lay over 首頁, whose "80 分鐘" is nearer to the row's title.
+        val sheet = screen("water_sheet")
+        val row = sheet.boxes.first { it.text == "觀看廣告領取水" }.bounds
+        val below = TextBox("分鐘", Box(1080, row.top, 1170, row.bottom), TextSource.NODE)
+        check(Kind.AD_UNLOCKS, "立即前往", sheet.copy(boxes = listOf(below) + sheet.boxes))
+    }
+
+    @Test
     fun checkInPressesTheButtonNotTheIcon() {
         val step = AhealthPlantRules.next(screen("checkin"), true)
         assertEquals(Kind.CLAIM, step?.kind)

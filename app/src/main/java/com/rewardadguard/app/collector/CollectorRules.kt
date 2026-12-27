@@ -113,18 +113,24 @@ object CollectorRules {
      * for the rest of the ad, whereas a spot that stayed in the ad only cools
      * down for [cooldownMillis] (up to [maxSameSpotTaps] taps) and is cleared
      * immediately when the ad sequence advances.
+     *
+     * [redirectsAllowed]: InMobi's real X opens the shop on its first press and
+     * closes on the second (CASHZINE 2026-12-26 / 27, five of five; banned at
+     * once, each cost 1-3 minutes). That many redirects only cool the spot down.
      */
     class TriedCloseSpots(
         private val tolerancePx: Int = TRIED_TOLERANCE_PX,
         private val cooldownMillis: Long = SAME_SPOT_COOLDOWN_MILLIS,
-        private val maxSameSpotTaps: Int = MAX_SAME_SPOT_TAPS
+        private val maxSameSpotTaps: Int = MAX_SAME_SPOT_TAPS,
+        private val redirectsAllowed: Int = 0
     ) {
         private data class Entry(
             val x: Int,
             val y: Int,
             var blockedUntil: Long,
             var taps: Int,
-            var causedRedirect: Boolean
+            var causedRedirect: Boolean,
+            var redirects: Int = 0
         )
 
         private val entries = ArrayList<Entry>()
@@ -136,33 +142,22 @@ object CollectorRules {
         }
 
         fun record(x: Int, y: Int, nowMillis: Long, causedRedirect: Boolean) {
-            val existing = entries.firstOrNull { entry ->
+            val entry = entries.firstOrNull { entry ->
                 kotlin.math.abs(entry.x - x) <= tolerancePx &&
                     kotlin.math.abs(entry.y - y) <= tolerancePx
-            }
-            if (existing != null) {
-                existing.taps++
-                if (causedRedirect) {
-                    existing.causedRedirect = true
-                    existing.blockedUntil = Long.MAX_VALUE
-                } else {
-                    existing.blockedUntil = nowMillis + cooldownMillis
-                }
+            } ?: Entry(x, y, blockedUntil = 0L, taps = 0, causedRedirect = false).also { entries.add(it) }
+            entry.taps++
+            if (causedRedirect) entry.redirects++
+            if (entry.redirects > redirectsAllowed) {
+                entry.causedRedirect = true
+                entry.blockedUntil = Long.MAX_VALUE
             } else {
-                entries.add(
-                    Entry(
-                        x = x,
-                        y = y,
-                        blockedUntil = if (causedRedirect) Long.MAX_VALUE else nowMillis + cooldownMillis,
-                        taps = 1,
-                        causedRedirect = causedRedirect
-                    )
-                )
+                entry.blockedUntil = nowMillis + if (causedRedirect) REDIRECT_COOLDOWN_MILLIS else cooldownMillis
             }
         }
 
         fun clearNonRedirect() {
-            entries.removeAll { !it.causedRedirect }
+            entries.removeAll { !it.causedRedirect && it.redirects == 0 }
         }
     }
 
@@ -220,6 +215,7 @@ object CollectorRules {
 
     private const val TRIED_TOLERANCE_PX = 16
     private const val SAME_SPOT_COOLDOWN_MILLIS = 15_000L
+    private const val REDIRECT_COOLDOWN_MILLIS = 5_000L
     private const val MAX_SAME_SPOT_TAPS = 3
 
     /** The status bar's shade: the user is in it, so the collector waits. */
@@ -1154,7 +1150,9 @@ object CollectorRules {
                 if (hit.kind != "next") continue
                 // An icon-only >> is trusted only top-right; a chevron in ad
                 // artwork opened Chrome on 2026-11-11.
-                if (hit.bounds.centerX < snapshot.width * 0.75 || hit.bounds.centerY > snapshot.height * 0.2) continue
+                // The left corner only has hits of the "▶|" template (alsoLeft).
+                val side = hit.regionIndex == 1 || hit.bounds.centerX >= snapshot.width * 0.75
+                if (!side || hit.bounds.centerY > snapshot.height * 0.2) continue
                 targets.add(Target("[>>]", hit.bounds, (hit.score * 100).toInt(), "corner_next"))
             }
         }

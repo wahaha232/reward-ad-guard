@@ -69,7 +69,7 @@ class CornerGlyphDetector(private val context: Context) {
         runCatching {
             context.assets.open(path).use { stream ->
                 val bitmap = BitmapFactory.decodeStream(stream) ?: return@use null
-                GlyphTemplate(kind, grayImage(bitmap), fromScreenTop = path in FROM_SCREEN_TOP)
+                GlyphTemplate(kind, grayImage(bitmap), fromScreenTop = path in FROM_SCREEN_TOP, alsoLeft = path == SKIP_BAR)
             }
         }.getOrNull()
     }
@@ -98,6 +98,13 @@ class CornerGlyphDetector(private val context: Context) {
         /** Rows below the corner regions the refinement window may touch. */
         private const val CORNER_ROW_MARGIN = 32
 
+        /**
+         * Meta's ad in AppLovin has it in a pale disk at the top left, (83, 196)
+         * (AHEALTH 2026-12-26: 5.5 minutes until the user pressed it). On 2163
+         * recorded screens nothing else there scores above 0.73.
+         */
+        private const val SKIP_BAR = "templates/skip_bar.png"
+
         private val FROM_SCREEN_TOP = setOf(
             // Pangle's ">>" at y ~ 101 on its end card (AHEALTH, 2026-12-24).
             // The status bar scores 0.68 at most on 1321 recorded screens.
@@ -111,7 +118,7 @@ class CornerGlyphDetector(private val context: Context) {
             "next" to "templates/next_circle.png",
             // The bare "▶|" skip of InMobi / Fyber ads, cut from a BITWALK
             // screen (2026-11-13 14:55) where nothing else could close it.
-            "next" to "templates/skip_bar.png",
+            "next" to SKIP_BAR,
             // Mintegral's ">" in a dark circle, the only way out of its
             // playable "WI-FI 獎勵" ad (BITWALK, 2026-11-13 16:58).
             "next" to "templates/chevron_circle.png",

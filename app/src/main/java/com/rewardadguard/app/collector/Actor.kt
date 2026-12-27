@@ -110,13 +110,23 @@ class Actor(
      * resulting `TYPE_VIEW_CLICKED` before the gesture callback returns.
      */
     suspend fun tap(x: Int, y: Int): Boolean {
+        if (!FloatingControls.covers(x, y)) return tapClear(x, y)
+        if (!mayAct("TAP")) return false
+        try {
+            if (!FloatingControls.stepAside(x, y)) {
+                // Never press our own 暫停/停止 panel by accident.
+                log("TAP", "SKIPPED", "x=$x y=$y is on the floating controls")
+                return false
+            }
+            return tapClear(x, y)
+        } finally {
+            FloatingControls.stepBack()
+        }
+    }
+
+    private suspend fun tapClear(x: Int, y: Int): Boolean {
         if (!mayAct("TAP")) return false
         if (!foregroundAllows(ActionGate.Action.TAP, "TAP")) return false
-        if (FloatingControls.covers(x, y)) {
-            // Never press our own 暫停/停止 panel by accident.
-            log("TAP", "SKIPPED", "x=$x y=$y is on the floating controls")
-            return false
-        }
         selfClicks.markOwnClick(clock())
         markAction()
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }

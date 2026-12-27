@@ -47,6 +47,19 @@ class TriedCloseTest {
     }
 }
 
+class RedirectRetryTest {
+    @Test
+    fun anXMayOpenTheShopOnceBeforeItIsBanned() {
+        val spots = CollectorRules.TriedCloseSpots(redirectsAllowed = 1)
+        spots.record(1127, 165, nowMillis = 0L, causedRedirect = true)
+        spots.clearNonRedirect()
+        assertTrue(spots.isBlocked(1127, 165, nowMillis = 4_000L))
+        assertFalse(spots.isBlocked(1127, 165, nowMillis = 5_000L))
+        spots.record(1127, 165, nowMillis = 5_000L, causedRedirect = true)
+        assertTrue(spots.isBlocked(1127, 165, nowMillis = 999_000L))
+    }
+}
+
 /** 2026-11-12 23:22: "50 枚金幣中獎囉！" was on screen and not recognised. */
 class PrizeTextTest {
 

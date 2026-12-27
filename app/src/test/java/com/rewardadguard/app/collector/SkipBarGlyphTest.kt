@@ -61,6 +61,18 @@ class SkipBarGlyphTest {
         assertTrue("$hit", kotlin.math.abs(hit.bounds.centerY - 92) < 30)
     }
 
+    @Test
+    fun theSkipIconIsFoundTopLeftToo() {
+        // AHEALTH 2026-12-26 19:29: "▶|" in a pale disk at (83, 196).
+        val screen = screen("glyph-fixtures/applovin_skip_left_portrait.gray.gz")
+        val hits = CornerGlyphMatcher(listOf(skipTemplate.copy(alsoLeft = true))).find(screen)
+        val snapshot = Snapshot(1220, 2712, 0L, "com.tracerofficial", null, boxes = emptyList())
+        val next = CollectorRules.findNextTargets(snapshot, CollectorProfiles.AHEALTH, hits).firstOrNull()
+        assertTrue("hits=$hits", next != null)
+        assertTrue("$next", kotlin.math.abs(next!!.centerX - 83) < 15 && kotlin.math.abs(next.centerY - 196) < 15)
+        assertFalse(CornerGlyphMatcher(listOf(skipTemplate)).find(screen).any { it.kind == "next" })
+    }
+
     private fun template(name: String): GlyphTemplate {
         val asset = listOf(
             File("src/main/assets/templates/$name"),
