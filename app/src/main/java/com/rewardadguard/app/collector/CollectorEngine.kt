@@ -393,7 +393,8 @@ class CollectorEngine(
                             "info_dialog" -> {
                                 val hits = (infoHits[key] ?: 0) + 1
                                 infoHits[key] = hits
-                                if (hits > INFO_DIALOG_RETRIES) {
+                                // LINE is reopened after two failed ads: one more try then.
+                                if (hits > (if (profile.lineRules) LINE_INFO_DIALOG_RETRIES else INFO_DIALOG_RETRIES)) {
                                     attempts[key] = profile.maxRepeatPerTarget
                                     recorder.event("ad_unavailable", fields = mapOf("text" to candidate.text))
                                 } else {
@@ -1725,6 +1726,25 @@ class CollectorEngine(
         return "stopped"
     }
 
+    private var eventPopupCloses = 0
+
+    private suspend fun closeEventPopup(): Boolean {
+        if (eventPopupCloses >= MAX_EVENT_POPUP_CLOSES) return false
+        val close = reader.findEventPopupClose()
+        if (close == null) {
+            recorder.event("overlay_event_popup_no_x")
+            return false
+        }
+        eventPopupCloses++
+        recorder.event(
+            "overlay_event_popup",
+            fields = mapOf("x" to close.bounds.centerX, "y" to close.bounds.centerY, "score" to close.score)
+        )
+        actor.tap(close.bounds.centerX, close.bounds.centerY)
+        delay(1_500L)
+        return true
+    }
+
     /**
      * Closes overlays LINE leaves on top of the tabs: challenge, reward dialog,
      * lottery result/sheet and the reward choice sheet. Returns true when it
@@ -1739,6 +1759,7 @@ class CollectorEngine(
             delay(1_500L)
             return true
         }
+        if (!isWrongPackage(snapshot) && LineWalkRules.isEventPopup(snapshot) && closeEventPopup()) return true
         if (LineWalkRules.isChallenge(snapshot)) {
             handleChallenge()
             return true
@@ -3647,7 +3668,7 @@ class CollectorEngine(
 
     /** LINE's 「載入中」 dialog: press its 取消 (logged as [event]); true when pressed. */
     private suspend fun cancelLoadingDialog(snapshot: Snapshot, event: String): Boolean {
-        if ("載入中" !in snapshot.looseText) return false
+        if (!LineWalkRules.hasLoadingText(snapshot)) return false
         val cancel = snapshot.boxes.firstOrNull { TextMatch.normalizeLoose(it.text) == "取消" } ?: return false
         recorder.event(event)
         actor.tap(cancel.bounds.centerX, cancel.bounds.centerY)
@@ -5473,6 +5494,8 @@ class CollectorEngine(
         private const val MAX_JOIN_TAPS = 3
         private const val NO_CANDIDATE_RETRIES = 2
         private const val INFO_DIALOG_RETRIES = 1
+        private const val LINE_INFO_DIALOG_RETRIES = 2
+        private const val MAX_EVENT_POPUP_CLOSES = 6
         private const val INFO_RETRY_WAIT_MILLIS = 8_000L
         private const val AFTER_REWARD_DELAY_MILLIS = 1_200L
         /** A "changed" tap may show its reward confirm a moment later (HAHAGO). */

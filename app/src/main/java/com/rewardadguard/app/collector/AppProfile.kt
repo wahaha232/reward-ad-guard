@@ -398,7 +398,7 @@ object CollectorProfiles {
         // recognised, the run tapped the button behind it 20+ times
         // (2026-11-13 14:33).
         infoDialogTerms = listOf("無法載入廣告", "請稍後再試"),
-        adHardMarkersExtra = listOf("載入中"),
+        adHardMarkersExtra = LineWalkRules.LOADING_MARKERS,
         dialogTermsExtra = listOf("張票券", "枚金幣"),
         adMinWatchMillis = 10_000L,
         adTimeoutMillis = 100_000L,
@@ -418,7 +418,7 @@ object CollectorProfiles {
         rewardTerms = listOf("獲得金幣", "獲得票券"),
         avoidTerms = emptyList(),
         chromeTerms = listOf("集點", "好友", "使用", "精選"),
-        adHardMarkersExtra = listOf("載入中"),
+        adHardMarkersExtra = LineWalkRules.LOADING_MARKERS,
         dialogTermsExtra = listOf("張票券", "枚金幣"),
         adMinWatchMillis = 10_000L,
         adTimeoutMillis = 100_000L,

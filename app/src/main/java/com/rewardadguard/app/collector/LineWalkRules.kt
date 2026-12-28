@@ -74,9 +74,30 @@ object LineWalkRules {
      */
     fun isLoadingDialog(snapshot: Snapshot): Boolean {
         val text = snapshot.looseText
-        if ("載入中" !in text) return false
+        if (!hasLoadingText(snapshot)) return false
         return "取消" in text || "廣告載入時間過長" in text
     }
+
+    /**
+     * OCR can drop the first letter (「入中…」, desktop run 2026-12-28), so the
+     * overlay's two hint lines count too.
+     */
+    val LOADING_MARKERS = listOf("載入中", "重新啟動應用程式", "廣告載入時間")
+
+    fun hasLoadingText(snapshot: Snapshot): Boolean = LOADING_MARKERS.any { it in snapshot.looseText }
+
+    /**
+     * An event popup (「限時幸運獎勵機會!」) that covers the page at every app
+     * start (2026-12-28). Left with its X only; 立即前往報名 is never tapped.
+     */
+    fun isEventPopup(snapshot: Snapshot): Boolean = "不再顯示" in snapshot.looseText
+
+    /** Where that popup has its X: (1125, 585) on 1220x2712. */
+    fun eventPopupCloseRegion(width: Int, height: Int): Box =
+        Box((width * 0.6).toInt(), (height * 0.16).toInt(), width, (height * 0.26).toInt())
+
+    /** The X scores 0.88, everything else there 0.54 at most (150+ screens). */
+    const val EVENT_POPUP_CLOSE_SCORE = 0.75
 
     /**
      * LINE's 邀請好友 promotion ("最高可獲 10000 金幣 / 雙方都可獲得金幣! /

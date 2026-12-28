@@ -249,6 +249,16 @@ class ScreenReader(private val service: AccessibilityService) {
         }
     }
 
+    /** The X of LINE 散步趣's event popup on a fresh screenshot, or null. */
+    suspend fun findEventPopupClose(): GlyphHit? {
+        val bitmap = captureScreen().bitmap ?: return null
+        try {
+            return withContext(Dispatchers.Default) { cornerDetector.findEventPopupClose(bitmap) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     /**
      * Takes one screenshot. Every failure path returns a capture with a null
      * bitmap and a readable [ScreenCapture.error] instead of throwing: an ad

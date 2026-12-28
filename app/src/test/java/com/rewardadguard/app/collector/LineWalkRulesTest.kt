@@ -357,6 +357,19 @@ class LineWalkRulesTest {
         )
         assertTrue(LineWalkRules.isLoadingDialog(hintOnly))
 
+        // The first letter dropped by OCR (desktop run 2026-12-28)
+        val misread = Snapshot(
+            1220, 2712, 0L, "com.linecorp.LGWKTW", null,
+            boxes = listOf(
+                TextBox("入中…", Box(520, 1280, 700, 1340), TextSource.OCR),
+                TextBox("請嘗試重新啟動應用程式", Box(300, 1680, 900, 1720), TextSource.OCR),
+                TextBox("取消", Box(560, 2440, 660, 2490), TextSource.OCR)
+            )
+        )
+        assertTrue(LineWalkRules.isLoadingDialog(misread))
+        assertTrue(CollectorRules.looksLikeAd(misread, CollectorProfiles.LINE_WALK))
+        assertFalse(LineWalkRules.isEventPopup(misread))
+
         // Bare "載入中" without cancel or hint is not treated as the dialog
         val bareLoading = fullLoading.copy(
             boxes = listOf(TextBox("載入中", Box(520, 1280, 700, 1340), TextSource.OCR))

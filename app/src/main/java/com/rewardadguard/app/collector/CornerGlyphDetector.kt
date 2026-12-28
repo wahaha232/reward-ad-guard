@@ -65,7 +65,23 @@ class CornerGlyphDetector(private val context: Context) {
         return matcher.findInRegion(grayImage(screenshot, rows), template, region, 0.85)
     }
 
-    private fun loadTemplates(): List<GlyphTemplate> = TEMPLATE_FILES.mapNotNull { (kind, path) ->
+    /** The X of LINE 散步趣's event popup; kept out of the ad templates. */
+    fun findEventPopupClose(screenshot: Bitmap): GlyphHit? {
+        val template = popupClose ?: return null
+        val region = LineWalkRules.eventPopupCloseRegion(screenshot.width, screenshot.height)
+        val rows = (region.bottom + CORNER_ROW_MARGIN).coerceAtMost(screenshot.height)
+        return matcher.findInRegion(
+            grayImage(screenshot, rows), template, region, LineWalkRules.EVENT_POPUP_CLOSE_SCORE
+        )
+    }
+
+    private val popupClose: GlyphTemplate? by lazy {
+        loadTemplates(listOf("popup_close" to "templates/popup_close.png")).firstOrNull()
+    }
+
+    private fun loadTemplates(
+        files: List<Pair<String, String>> = TEMPLATE_FILES
+    ): List<GlyphTemplate> = files.mapNotNull { (kind, path) ->
         runCatching {
             context.assets.open(path).use { stream ->
                 val bitmap = BitmapFactory.decodeStream(stream) ?: return@use null

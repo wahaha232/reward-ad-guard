@@ -86,6 +86,21 @@ class SkipBarGlyphTest {
     }
 
     @Test
+    fun lineEventPopupCloseIsFoundOnlyOnThePopup() {
+        // LINE 散步趣 2026-12-28: a white X on a gray square at (1125, 585).
+        val matcher = CornerGlyphMatcher(emptyList())
+        fun find(name: String) = matcher.findInRegion(
+            screen("glyph-fixtures/$name"), template("popup_close.png"),
+            LineWalkRules.eventPopupCloseRegion(1220, 2712), LineWalkRules.EVENT_POPUP_CLOSE_SCORE
+        )
+        val hit = find("line_event_popup_portrait.gray.gz")
+        assertTrue("$hit", hit != null)
+        assertTrue("$hit", kotlin.math.abs(hit!!.bounds.centerX - 1125) < 12)
+        assertTrue("$hit", kotlin.math.abs(hit.bounds.centerY - 585) < 12)
+        assertTrue(find("line_home_portrait.gray.gz") == null)
+    }
+
+    @Test
     fun mintegralsThinChevronIsFoundTopRight() {
         // 2026-11-16 11:28: a bare ">" at about (1132, 88), level with the
         // status bar; the ad waited for it until it timed out.
