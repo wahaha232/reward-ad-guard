@@ -1832,7 +1832,7 @@ class CollectorEngine(
     // -------------------------------------------------------------------- ads
 
     private suspend fun handleAd(assumeAd: Boolean, label: String): String {
-        val start = activeNow()
+        var start = activeNow()
         var deadline = start + adTimeoutNow()
         var segmentStart = start
         var adSeen = assumeAd
@@ -2233,7 +2233,7 @@ class CollectorEngine(
                     keepWatchTaps++
                     recorder.event(
                         "ad_keep_watching",
-                        fields = mapOf("x" to keep.centerX, "y" to keep.centerY, "count" to keepWatchTaps)
+                        fields = mapOf("x" to keep.centerX, "y" to keep.centerY, "count" to keepWatchTaps, "source" to keep.source)
                     )
                     recorder.shot(frame.bitmap, "${label}_keep_watching")
                     actor.tap(keep.centerX, keep.centerY)
@@ -2242,6 +2242,8 @@ class CollectorEngine(
                     val keepNow = activeNow()
                     segmentStart = keepNow
                     lastProgressAt = keepNow
+                    // A new ad gets its own total cap, once.
+                    if (keep.source == CollectorRules.SWITCH_AD_SOURCE && keepWatchTaps == 1) start = keepNow
                     deadline = maxOf(deadline, keepNow + adTimeoutNow())
                     continue
                 }

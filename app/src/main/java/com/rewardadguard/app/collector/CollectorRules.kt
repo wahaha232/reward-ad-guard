@@ -971,12 +971,31 @@ object CollectorRules {
      * called ad_stuck six times in a row.
      */
     fun findKeepWatching(snapshot: Snapshot): Target? {
+        findSwitchAd(snapshot)?.let { return it }
         val text = snapshot.looseText
         if (KEEP_WATCHING_PROMPTS.none { TextMatch.normalizeLoose(it) in text }) return null
         val keep = snapshot.boxes.firstOrNull { TextMatch.normalizeLoose(it.text) in KEEP_WATCHING_BUTTONS }
             ?: return null
         return Target(keep.text, keep.bounds, 100, "keep_watching")
     }
+
+    /**
+     * Pangle's "換個新廣告 / 您在這裡停留有一會兒啦，要看看新推薦嗎？ 保持當前 /
+     * 看看新的" over its own ad: the countdown stands still under it (CASHZINE
+     * 2026-12-29: at least 6 of 11 stuck ads, 3 minutes each). A new ad moved
+     * on every time the user stepped in, so that is the button to press.
+     */
+    private fun findSwitchAd(snapshot: Snapshot): Target? {
+        val text = snapshot.looseText
+        if (SWITCH_AD_PROMPTS.none { it in text }) return null
+        val button = snapshot.boxes.firstOrNull { TextMatch.normalizeLoose(it.text) in SWITCH_AD_BUTTONS } ?: return null
+        return Target(button.text, button.bounds, 100, SWITCH_AD_SOURCE)
+    }
+
+    const val SWITCH_AD_SOURCE = "switch_ad"
+    private val SWITCH_AD_PROMPTS = listOf("換個新廣告", "换个新广告", "要看看新推薦", "要看看新推荐")
+        .map { TextMatch.normalizeLoose(it) }
+    private val SWITCH_AD_BUTTONS = setOf("看看新的")
 
     private val KEEP_WATCHING_PROMPTS = listOf(
         "确认关闭", "確認關閉", "不会获得任何奖励", "不會獲得任何獎勵", "将不会获得", "將不會獲得",

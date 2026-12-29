@@ -381,6 +381,19 @@ class CollectorRulesTest {
         assertEquals("繼續觀看", CollectorRules.findKeepWatching(traditional)?.text)
     }
 
+    /** Pangle's idle dialog held the ad until the 3-minute cap (2026-12-29). */
+    @Test
+    fun pangleIdleDialogAsksForANewAd() {
+        val idle = Snapshot(1220, 2712, 0L, "com.sky.sea.cashzine", "com.bytedance.sdk.openadsdk.activity.single.TTRewardExpressVideoActivity", boxes = listOf(
+            box("換個新廣告", 610, 1311), box("您在這裡停留有一會兒啦，要看看新推薦嗎？", 610, 1450),
+            box("保持當前", 610, 1642), box("看看新的", 610, 1792)
+        ))
+        val target = CollectorRules.findKeepWatching(idle)
+        assertEquals("看看新的", target?.text)
+        assertEquals(CollectorRules.SWITCH_AD_SOURCE, target?.source)
+        assertNull(CollectorRules.findKeepWatching(idle.copy(boxes = listOf(box("看看新的", 610, 1792)))))
+    }
+
     @Test
     fun unityOpenStoreAtTheTopIsTheWayOn() {
         // BITWALK 2026-11-14 22:38: "▶| 開啟商店" top-left, no X.
