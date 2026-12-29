@@ -200,8 +200,12 @@ object CashzineRules {
     fun tapjoyPromo(snapshot: Snapshot): Boolean {
         if (snapshot.foregroundPackage != null && snapshot.foregroundPackage != PACKAGE) return false
         val text = snapshot.looseText
-        return TAPJOY_PROMO_MARKERS.any { loose(it) in text }
+        if (TAPJOY_PROMO_MARKERS.any { loose(it) in text }) return true
+        return TAPJOY_PROMO_PARTS.count { it in text } >= 3
     }
+
+    /** The same lines read in pieces (desktop 2026-12-29: no whole marker in 141 frames). */
+    private val TAPJOY_PROMO_PARTS = listOf("bycomplete", "gametasks", "cashout", "in1step", "clickto")
 
     /**
      * The promo's close button: a round X with no text under the card. Its
@@ -711,7 +715,24 @@ object CashzineRules {
 
     private val RESULT_CLOSE = listOf("Try Again", "OK", "Collect", "Claim", "Got it", "Confirm", "Continue")
 
+    /**
+     * The X of "you have 1 chances to double the prize wheel reward / Double
+     * Now": a doubling chance was drawn, no coins (2026-12-28: never closed,
+     * counted as nine wins). The next prize's "Win double rewards" uses it.
+     */
+    fun doubleChanceClose(snapshot: Snapshot): Target? {
+        val text = snapshot.looseText
+        if ("doublenow" !in text && "chancestodouble" !in text) return null
+        val cx = (snapshot.width * 0.87).toInt()
+        val cy = (snapshot.height * 0.328).toInt()
+        return Target("[X]", Box(cx - 30, cy - 30, cx + 30, cy + 30), 60, "double_chance")
+    }
+
+    /** "For Next Session Starts: 00:04:14": GO does nothing now. */
+    fun wheelBetweenSessions(snapshot: Snapshot): Boolean = "fornextsession" in snapshot.looseText
+
     fun drawResult(snapshot: Snapshot): DrawResult {
+        doubleChanceClose(snapshot)?.let { return DrawResult.Shown(false, "double chance", it) }
         if (awarded(snapshot)) {
             // A prize comes as the same "Awarded +N coins" dialog as a coin
             // (2026-11-24 13:49, +25); it is closed with Back like that one.

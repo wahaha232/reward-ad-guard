@@ -4158,7 +4158,9 @@ class CollectorEngine(
         // bottom and reading then found no "Read now", 2026-11-24 13:28).
         scrollToTop()
         val page = czScreen("${label}_offer") ?: return null
-        if (!CashzineRules.onInvitePage(page)) {
+        // The tap may not have taken: still on Invitation, where no step finds
+        // its card (2026-12-27, four steps "not found").
+        if (!CashzineRules.onOfferPage(page)) {
             recorder.event("cz_offer_not_open")
             saveCurrentScreen("${label}_offer_unknown")
             return null
@@ -4421,6 +4423,10 @@ class CollectorEngine(
         while (awaitRunning() && draws < LUCKY_MAX_DRAWS) {
             if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
             if (!spunByTryAgain) {
+                if (CashzineRules.wheelBetweenSessions(snapshot)) {
+                    recorder.event("cz_lucky_between_sessions")
+                    break
+                }
                 val chances = CashzineRules.remainingChances(snapshot)
                 if (chances != null) chancesLeft = chances
                 CashzineRules.doublingChances(snapshot)?.let { doublingLeft = it }
@@ -4482,6 +4488,7 @@ class CollectorEngine(
                 continue
             }
             misses = 0
+            reopens = 0
             recorder.event(
                 "cz_lucky_result",
                 fields = mapOf("won" to result.won, "text" to result.text, "close" to result.close?.text)
@@ -4530,6 +4537,12 @@ class CollectorEngine(
             }
             delay(1_500L)
             snapshot = czScreen("cz_lucky_after_$draws") ?: return
+            if (CashzineRules.doubleChanceClose(snapshot) != null) {
+                // The X did not take: leave the wheel and come back to it.
+                actor.back()
+                delay(1_500L)
+                snapshot = czScreen("cz_lucky_after_${draws}_back") ?: return
+            }
             if (!CashzineRules.onWheel(snapshot)) {
                 recorder.event("cz_lucky_left_wheel", fields = mapOf("chancesLeft" to chancesLeft))
                 saveCurrentScreen("cz_lucky_left_$draws")
@@ -4636,27 +4649,35 @@ class CollectorEngine(
             publish("CASHZINE：今天看小說的階梯都領完了，跳過")
             return
         }
-        if (czOpenOffer("cz_read") == null) return
+        czReadOn(czGoReading("cz_read") ?: return)
+    }
+
+    /** Offer > "Read now" > the reader; null when it is not open (or all done). */
+    private suspend fun czGoReading(label: String): Snapshot? {
+        if (czOpenOffer(label) == null) return null
         // The extra card keeps its "Read now" after the day's reading is done
         // (2026-12-23 16:45: read on for 7 minutes, 0 coins).
         var complete: Snapshot? = null
-        val readNow = czScrollFind("cz_read_find", 6) { s ->
+        val readNow = czScrollFind("${label}_find", 6) { s ->
             if (CashzineRules.offerTasksComplete(s, "reading")) {
                 complete = s
                 Target("[complete]", Box(0, 0, 1, 1), 0, "reading_complete")
             } else {
                 CashzineRules.readNowButton(s)
             }
-        }?.second ?: return
+        }?.second ?: return null
         complete?.let {
             recorder.event("cz_reading_tasks_complete")
             czMarkDone("reading", it)
-            return
+            return null
         }
         publish("CASHZINE：看小說")
-        if (!czTap(readNow, "cz_read_now")) return
+        if (!czTap(readNow, "cz_read_now")) return null
         delay(3_000L)
-        var snapshot = czFinishEnteringReader("cz_read") ?: return
+        return czFinishEnteringReader(label)
+    }
+
+    private suspend fun czReadOn(snapshot: Snapshot) {
         czEntered.add("reading")
         val started = activeNow()
         // Time spent in ads (a tier's extra video, a stray ad) does not count
@@ -4675,6 +4696,22 @@ class CollectorEngine(
         var swipes = 0
         var lostReader = 0
         var readerReopens = 0
+        var overlays = 0
+        var resumes = 0
+        var stallResumed = false
+
+        /** Back into the book through Offer: the day's reading is not finished. */
+        suspend fun resume(reason: String): Boolean {
+            if (resumes >= LONG_STEP_RESUMES) return false
+            resumes++
+            recorder.event("cz_reading_resume", fields = mapOf("count" to resumes, "reason" to reason))
+            publish("CASHZINE：回到小說繼續閱讀")
+            lostReader = 0
+            readerReopens = 0
+            overlays = 0
+            return czGoReading("cz_read_resume$resumes") != null
+        }
+
         while (awaitRunning()) {
             if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
             val now = activeNow()
@@ -4685,6 +4722,11 @@ class CollectorEngine(
             // Progress is a Claim, the corner's coin count growing or a "+N"
             // popup (lastClaimAt covers all three). Tiers came 1.5, 3.5 and 6.5
             // minutes apart (2026-11-25), so allow a long wait.
+            if (now - lastClaimAt >= READING_RESUME_AFTER_MILLIS && !stallResumed) {
+                // Longer than any tier takes: something may cover the book.
+                stallResumed = true
+                if (!resume("no_progress")) break
+            }
             if (now - lastClaimAt >= READING_STALL_MILLIS) {
                 // Nothing to claim and the counter has not moved: every tier is
                 // taken today, or reading does not count right now.
@@ -4703,12 +4745,31 @@ class CollectorEngine(
             swipes++
             czPause(3_000L, 5_000L)
             val s = czScreen("cz_read_$swipes", ocr = false) ?: return
+            // A dialog left over the book: the activity is still the reader's and
+            // the swipes went nowhere for 15 minutes (2026-12-25, 12-26).
+            if (CashzineRules.moreVideoDialog(s) || CashzineRules.awarded(s) || CashzineRules.earnPanel(s)) {
+                overlays++
+                recorder.event("cz_reading_overlay", fields = mapOf("count" to overlays))
+                val t0 = activeNow()
+                if (overlays <= 3) {
+                    timedAd {
+                        when {
+                            CashzineRules.moreVideoDialog(s) -> czMoreVideo("cz_read_more_$swipes", s, depth = 1)
+                            CashzineRules.awarded(s) -> czAfterAward("cz_read_stray_$swipes")
+                            else -> czClaimPanelTiers(kind = "cz_read_tier", label = "閱讀", trackReading = true)
+                        }
+                    }
+                } else if (!resume("dialog_stays")) {
+                    break
+                }
+                lastClaimAt += activeNow() - t0
+                if (czDoneToday("reading")) break
+                continue
+            }
             if (!czOnReader(s)) {
                 lostReader++
                 recorder.event("cz_reading_lost", fields = mapOf("count" to lostReader, "activity" to s.foregroundActivity))
                 when {
-                    CashzineRules.awarded(s) -> czCloseAwarded("cz_read_stray")
-                    CashzineRules.earnPanel(s) -> actor.back()
                     czRealAd(s) -> timedAd { handleAd(assumeAd = true, label = "cz_read_ad") }
                     else -> {
                         saveCurrentScreen("cz_read_lost_$lostReader")
@@ -4727,10 +4788,11 @@ class CollectorEngine(
                     }
                 }
                 delay(1_500L)
-                if (lostReader >= 3) break
+                if (lostReader >= 3 && !resume("lost")) break
                 continue
             }
             lostReader = 0
+            overlays = 0
             val counter = CashzineRules.readerCounter(s)
             if (counter != null && counter != lastCounter) {
                 lastCounter = counter
@@ -4746,6 +4808,8 @@ class CollectorEngine(
                 }
                 lastCoins = coins ?: lastCoins
                 lastClaimAt = activeNow()
+                stallResumed = false
+                resumes = 0
             }
             if (coins != null && CashzineRules.readingCapReached(coins)) {
                 recorder.event("cz_reading_cap_reached", fields = mapOf("corner" to coins))
@@ -4757,6 +4821,7 @@ class CollectorEngine(
             val claim = CashzineRules.readerClaim(s) ?: continue
             timedAd { czClaimTiers(claim) }
             lastClaimAt = activeNow()
+            stallResumed = false
             if (czDoneToday("reading")) break
             val total = czReadingToday()
             if (CashzineRules.readingCapReached(total)) {
@@ -4818,9 +4883,14 @@ class CollectorEngine(
         }
         // Ready tiers sit on the Offer page; claim them before watching more.
         czClaimOfferTiers("shorts", "cz_shorts")
-        if (czOpenOffer("cz_shorts") == null) return
+        if (czGoShorts("cz_shorts")) czWatchOn()
+    }
+
+    /** Offer > "Watch Now" > the player; false when it is not open (or all done). */
+    private suspend fun czGoShorts(label: String): Boolean {
+        if (czOpenOffer(label) == null) return false
         var complete: Snapshot? = null
-        val entry = czScrollFindQuiet("cz_shorts_find", 6) { s ->
+        val entry = czScrollFindQuiet("${label}_find", 6) { s ->
             if (CashzineRules.offerTasksComplete(s, "shorts")) {
                 complete = s
                 Target("[complete]", Box(0, 0, 1, 1), 0, "shorts_complete")
@@ -4831,23 +4901,45 @@ class CollectorEngine(
         complete?.let {
             recorder.event("cz_shorts_tasks_complete")
             czMarkDone("shorts", it)
-            return
+            return false
         }
         if (entry == null) {
-            recorder.event("cz_not_found", fields = mapOf("label" to "cz_shorts_find"))
-            saveCurrentScreen("cz_shorts_find_not_found")
-            return
+            recorder.event("cz_not_found", fields = mapOf("label" to "${label}_find"))
+            saveCurrentScreen("${label}_find_not_found")
+            return false
         }
         publish("CASHZINE：看 Shorts 短影音")
-        if (!czTap(entry, "cz_shorts_entry")) return
+        if (!czTap(entry, "cz_shorts_entry")) return false
         delay(3_000L)
-        if (!czShortsPlay("cz_shorts_open")) return
+        return czShortsPlay("${label}_open")
+    }
+
+    private suspend fun czWatchOn() {
         czEntered.add("shorts")
         val started = activeNow()
         val limit = czRecheckCapMillis ?: CashzineRunOptions.shortsMaxMillis ?: SHORTS_MAX_MILLIS
         var videos = 0
         var lost = 0
         var panelOpens = 0
+        var resumes = 0
+        // Ads are not watching time (as in reading).
+        var adMillis = 0L
+        suspend fun timedAd(block: suspend () -> Unit) {
+            val t0 = activeNow()
+            try { block() } finally { adMillis += activeNow() - t0 }
+        }
+
+        /** Back to the player through Offer: the day's shorts are not finished. */
+        suspend fun resume(reason: String): Boolean {
+            if (resumes >= LONG_STEP_RESUMES) return false
+            resumes++
+            recorder.event("cz_shorts_resume", fields = mapOf("count" to resumes, "reason" to reason))
+            publish("CASHZINE：回到短劇繼續觀看")
+            lost = 0
+            panelOpens = 0
+            return czGoShorts("cz_shorts_resume$resumes")
+        }
+
         while (awaitRunning()) {
             if (CollectorLimits.hasUserCap(rewardLimit) && rewards >= rewardLimit) break
             if (CashzineRules.shortsCapReached(czShortsToday())) {
@@ -4855,7 +4947,7 @@ class CollectorEngine(
                 publish("CASHZINE：看短劇今天已領 ${czShortsToday()}，達上限")
                 break
             }
-            if (activeNow() - started >= limit) {
+            if (activeNow() - started - adMillis >= limit) {
                 recorder.event("cz_shorts_time_cap", fields = mapOf("videos" to videos))
                 break
             }
@@ -4864,13 +4956,14 @@ class CollectorEngine(
             czPause(SHORTS_WATCH_MIN_MILLIS, SHORTS_WATCH_MAX_MILLIS)
             val s = czScreen("cz_shorts_$videos") ?: return
             if (CashzineRules.moreVideoDialog(s)) {
-                czMoreVideo("cz_shorts_more_$videos", s, depth = 1)
+                timedAd { czMoreVideo("cz_shorts_more_$videos", s, depth = 1) }
                 continue
             }
             if (CashzineRules.awarded(s)) {
                 czCountAward(s, "cz_shorts", "Shorts")
                 CashzineRules.awardedAmount(s)?.let { czAddShorts(it) }
-                czAfterAward("cz_shorts_award_$videos")
+                resumes = 0
+                timedAd { czAfterAward("cz_shorts_award_$videos") }
                 continue
             }
             if (czCloseNoVideo(s, "cz_shorts")) continue
@@ -4884,9 +4977,10 @@ class CollectorEngine(
                         CashzineRules.awarded(after) -> {
                             czCountAward(after, "cz_shorts", "Shorts")
                             CashzineRules.awardedAmount(after)?.let { czAddShorts(it) }
-                            czAfterAward("cz_shorts_claim_award_$videos")
+                            resumes = 0
+                            timedAd { czAfterAward("cz_shorts_claim_award_$videos") }
                         }
-                        CashzineRules.earnPanel(after) || CashzineRules.tierClaim(after) != null -> {
+                        CashzineRules.earnPanel(after) || CashzineRules.tierClaim(after) != null -> timedAd {
                             czClaimPanelTiers(kind = "cz_shorts_tier", label = "Shorts", trackReading = false, trackShorts = true)
                         }
                         else -> {
@@ -4899,28 +4993,33 @@ class CollectorEngine(
                 }
                 continue
             }
-            if (CashzineRules.earnPanel(s)) {
+            if (CashzineRules.earnPanel(s) && !CashzineRules.onOfferPage(s)) {
                 // The tier panel left open over the player (2026-12-03 10:34: swiped
                 // for 16 minutes): claim what is ready; it closes the panel itself.
                 panelOpens++
                 recorder.event("cz_shorts_panel_open", fields = mapOf("count" to panelOpens))
-                if (panelOpens > SHORTS_PANEL_OPENS) break
-                czClaimPanelTiers(kind = "cz_shorts_tier", label = "Shorts", trackReading = false, trackShorts = true)
+                if (panelOpens > SHORTS_PANEL_OPENS) {
+                    if (!resume("panel_stays")) break
+                    continue
+                }
+                timedAd {
+                    czClaimPanelTiers(kind = "cz_shorts_tier", label = "Shorts", trackReading = false, trackShorts = true)
+                }
                 continue
             }
             if (czRealAd(s) && !CashzineRules.isOwnPage(s.foregroundPackage, s.foregroundActivity)) {
-                handleAd(assumeAd = true, label = "cz_shorts_ad_$videos")
+                timedAd { handleAd(assumeAd = true, label = "cz_shorts_ad_$videos") }
                 continue
             }
-            if (CashzineRules.onShortsList(s) || CashzineRules.onInvitePage(s)) {
-                // Back on the drama list or Offer (an episode ended, an ad's
-                // Back): press Continue again.
+            // The player has no bottom bar: Offer, Home or the drama list, where a
+            // claim or an ad left us. Go back and watch the rest.
+            val onList = CashzineRules.onShortsList(s)
+            if (onList || CashzineRules.onInvitePage(s) || CashzineRules.hasBottomBar(s)) {
                 lost++
                 recorder.event("cz_shorts_lost", fields = mapOf("count" to lost))
                 saveCurrentScreen("cz_shorts_lost_$lost")
-                if (lost > SHORTS_REPLAYS) break
-                if (CashzineRules.onInvitePage(s)) break
-                if (!czShortsPlay("cz_shorts_replay_$lost")) break
+                if (onList && lost <= SHORTS_REPLAYS && czShortsPlay("cz_shorts_replay_$lost")) continue
+                if (!resume("left_player")) break
                 continue
             }
             if (videos % 10 == 0) czLogScreen("cz_shorts_screen", s)
@@ -5472,6 +5571,9 @@ class CollectorEngine(
         private const val READING_MAX_MILLIS = 45L * 60_000L
         /** No Claim and no counter change for 6 minutes: reading is done for now. */
         private const val READING_STALL_MILLIS = 15L * 60_000L
+        private const val READING_RESUME_AFTER_MILLIS = 8L * 60_000L
+        /** Re-entries through Offer in a row without progress (reading, shorts). */
+        private const val LONG_STEP_RESUMES = 3
         private const val LUCKY_REOPENS = 2
         private const val READING_REOPENS = 2
         private const val CZ_HOME_FRESH_LIMIT = 2
