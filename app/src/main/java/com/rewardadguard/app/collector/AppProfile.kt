@@ -222,24 +222,24 @@ object CollectorProfiles {
         packageName = "com.tracerofficial",
         // The user decided (2026-11-16): never press 我醒了 for them.
         blockerScreens = mapOf("睡眠模式已開啟" to "AHEALTH 睡眠模式中，請手動按「我醒了」"),
-        // 2026-11-14 (user): more 領取 inside the 步行 card (one coin per 500
-        // steps). The 領取 under 更多健康習慣 (深蹲, 喝水 ...) start an
+        // 2026-11-14 (user): one coin per 500 steps; since 2027-01-01 in the
+        // 隨機點數 strip on 首頁 (AhealthHomeRules). The 領取 under 更多健康習慣 (深蹲, 喝水 ...) start an
         // exercise tracked by the phone's sensors (深蹲 0/10, tested 21:19),
         // so the home page is not scrolled down to them; only its 健康年齡獎勵
         // strip (0/20/40... 分鐘) is slid sideways.
         // 2026-11-25 (user): the 睡眠 rewards were never collected. They sit
         // on the 睡眠 card's page (首頁 > 睡眠): 獎勵點數, one 領取 per 2 hours
         // slept (2/4/6/8 小時), in a sideways strip at about 77% of the height.
-        collectionTabs = listOf("首頁", "步行", "睡眠"),
-        tabPoints = mapOf("首頁" to (150 to 2550), "福利" to (720 to 2550)),
-        tabPaths = mapOf("步行" to listOf("首頁", "步行"), "睡眠" to listOf("首頁", "睡眠")),
+        collectionTabs = listOf("首頁", AhealthHomeRules.STEP_TAB, "睡眠", AhealthHomeRules.REWARD_TAB),
+        // y=2550 is an ad banner since 2027-01-01.
+        tabPoints = mapOf("首頁" to (197 to 2366)),
+        tabPaths = mapOf("睡眠" to listOf("首頁", "睡眠")),
         tabScrolls = mapOf(
             "首頁" to TabScroll(pages = 6, horizontal = true, atY = 0.75),
-            // The coins sit in a sideways strip at about 36% of the height,
-            // one per 500 steps (領取步數點數): 20,000 steps are 40 coins, about
+            // One per 500 steps: 20,000 steps are 40 coins, about
             // 2 per screen. Scrolling stops early once a swipe changes nothing
             // (2026-12-09: only the first screen was ever collected).
-            "步行" to TabScroll(pages = 30, horizontal = true, atY = 0.36),
+            AhealthHomeRules.STEP_TAB to TabScroll(pages = 30, horizontal = true, atY = 0.36),
             "睡眠" to TabScroll(pages = 3, horizontal = true, atY = 0.77)
         ),
         // 2026-12-20: AHEALTH now says 每走 500 步獲得隨機點數, and the
@@ -269,9 +269,11 @@ object CollectorProfiles {
             "領取步數點數", "步數點數", "2倍點數", "倍點數", "觀看廣告",
             // 健康短片 ("觀看 1 部健康短影音並領取點數") opens a video feed;
             // tapped at 21:00 on 2026-11-14, the run then swiped the videos.
-            "短片", "短影音", "影音", "觀看", "看影片"
+            "短片", "短影音", "影音", "觀看", "看影片",
+            // "飲食, 記錄 1 餐並領取點數" opens the meal log (2027-01-01).
+            "飲食"
         ),
-        chromeTerms = listOf("首頁", "健康年齡", "福利", "禮物商店"),
+        chromeTerms = listOf("首頁", "我的健康", "健康年齡", "福利", "禮物商店"),
         pageMarkers = listOf("付款記錄", "瀏覽遊戲", "玩遊戲賺取點數"),
         // Top-right points pill (e.g. "P 80,983" or "80,983") used to confirm
         // 獲得更多積分 ad rewards when the completion sheet does not appear (2026-12-07).

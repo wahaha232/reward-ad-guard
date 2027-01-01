@@ -69,7 +69,7 @@ class Fixes20261209Test {
 
     @Test
     fun `the step strip is scrolled far enough for 20000 steps`() {
-        val scroll = CollectorProfiles.AHEALTH.tabScrolls["步行"]!!
+        val scroll = CollectorProfiles.AHEALTH.tabScrolls["隨機點數"]!!
         assertTrue(scroll.horizontal)
         assertTrue(scroll.pages >= 20)
     }

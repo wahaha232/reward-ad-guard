@@ -233,7 +233,7 @@ class CollectorEngine(
                     dismissPopups()
                     joinTabActivity(tab)
                     val scroll = profile.tabScrolls[tab]
-                    if (scroll != null && !scroll.horizontal) scrollToTop()
+                    if (scroll != null && (!scroll.horizontal || (profile.plantMode && tab == "首頁"))) scrollToTop()
                     var scrolled = 0
                     var lastScrollText: String? = null
                     var lostSubPage = 0
@@ -280,6 +280,9 @@ class CollectorEngine(
                                 break
                             }
                         }
+                        if (profile.plantMode && closeClueSheet(snapshot)) {
+                            snapshot = readPlain("collect_${tab}_${index}_clue_closed")
+                        }
                         if (profile.tabPaths[tab] != null && profile.altChromeTerms.isNotEmpty() &&
                             !CollectorRules.onSubPage(snapshot, profile)
                         ) {
@@ -288,6 +291,7 @@ class CollectorEngine(
                             // rather than tap whatever this page offers.
                             lostSubPage++
                             recorder.event("sub_page_lost", fields = mapOf("tab" to tab, "count" to lostSubPage))
+                            saveCurrentScreen("sub_page_lost")
                             if (lostSubPage > MAX_SUB_PAGE_REOPENS || !openTab(tab)) break
                             delay(1_200L)
                             snapshot = readPlain("collect_${tab}_${index}_reopen")
@@ -315,7 +319,9 @@ class CollectorEngine(
                             lastScrollText = snapshot.looseText
                             scrolled++
                             recorder.event("scroll_more", fields = mapOf("tab" to tab, "page" to scrolled))
-                            if (scrollPage(scroll, snapshot)) {
+                            if (scrollPage(stripScroll(scroll, snapshot, tab), snapshot)) {
+                                // The next coins stand where the collected ones stood.
+                                if (profile.plantMode && tab == AhealthHomeRules.STEP_TAB) attempts.clear()
                                 delay(1_200L)
                                 continue
                             }
@@ -833,6 +839,7 @@ class CollectorEngine(
                 delay(1_500L)
             }
         }
+        if (profile.plantMode && tab == AhealthHomeRules.STEP_TAB) return openStepStrip()
         val path = profile.tabPaths[tab] ?: run {
             if (openTabStep(tab)) return true
             // LINE left on another bottom tab (精選 > 問卷調查, 2026-11-16/17):
@@ -846,19 +853,66 @@ class CollectorEngine(
         return true
     }
 
+    private fun findTab(snapshot: Snapshot, tab: String): TextBoxMatch? {
+        if (!profile.plantMode) return snapshot.find(listOf(tab))
+        if (AhealthHomeRules.isBarTab(tab)) {
+            return AhealthHomeRules.barTab(snapshot, tab)?.let { TextBoxMatch(it.text, it.bounds, 100, it.source) }
+        }
+        return snapshot.matches(listOf(tab)).firstOrNull { !AhealthHomeRules.covered(snapshot, it.bounds) }
+    }
+
+    /** AHEALTH 首頁 scrolled until the whole 隨機點數 strip is clear of the tab bar. */
+    private suspend fun openStepStrip(): Boolean {
+        if (!openTabStep("首頁")) return false
+        scrollToTop()
+        for (page in 0..TAB_SEARCH_SCROLLS) {
+            if (!awaitRunning()) return false
+            val snapshot = readPlain("step_strip_$page")
+            if (AhealthHomeRules.stepStripReady(snapshot)) {
+                recorder.event("step_strip_open", fields = mapOf("page" to page))
+                return true
+            }
+            if (page == TAB_SEARCH_SCROLLS || !scrollPage(TabScroll(pages = 1), snapshot)) break
+            delay(1_000L)
+        }
+        recorder.event("tab_not_found", fields = mapOf("tab" to AhealthHomeRules.STEP_TAB))
+        saveCurrentScreen("step_strip_missing")
+        return false
+    }
+
+    private fun stripScroll(scroll: TabScroll, snapshot: Snapshot, tab: String): TabScroll {
+        if (!profile.plantMode) return scroll
+        return scroll.copy(atY = AhealthHomeRules.stripAt(snapshot, tab) ?: scroll.atY)
+    }
+
+    /**
+     * AHEALTH's 「下一個隱藏點的線索」 sheet. Dragged down by its body; Back over
+     * 首頁 opens the leave-the-app dialog instead (2026-12-26).
+     */
+    private suspend fun closeClueSheet(snapshot: Snapshot): Boolean {
+        if (!AhealthHomeRules.clueSheet(snapshot)) return false
+        recorder.event("clue_sheet_close")
+        val x = snapshot.width / 2
+        actor.swipe(x, (snapshot.height * 0.42).toInt(), x, (snapshot.height * 0.92).toInt(), 300L)
+        delay(1_200L)
+        if (AhealthHomeRules.clueSheet(readPlain("clue_sheet_check"))) restartAppClean("clue_sheet")
+        return true
+    }
+
     private suspend fun openTabStep(tab: String): Boolean {
         if (profile.lineRules) {
             val pre = readPlain("tab_${tab}_overlay")
             if (clearLineOverlays(pre)) delay(800L)
         }
         var snapshot = readPlain("tab_${tab}_before")
-        var match = snapshot.find(listOf(tab))
+        if (profile.plantMode && closeClueSheet(snapshot)) snapshot = readPlain("tab_${tab}_clue_closed")
+        var match = findTab(snapshot, tab)
         if (match == null && tab !in profile.tabPoints && profile.tabPaths.values.any { path -> path.indexOf(tab) > 0 }) {
             // A card further down the page (AHEALTH's 步行): from the top,
             // scroll until it shows.
             scrollToTop()
             snapshot = readPlain("tab_${tab}_top")
-            match = snapshot.find(listOf(tab))
+            match = findTab(snapshot, tab)
             var tries = 0
             while (match == null && tries < TAB_SEARCH_SCROLLS && awaitRunning()) {
                 tries++
@@ -866,7 +920,7 @@ class CollectorEngine(
                 if (!scrollPage(TabScroll(pages = 1), snapshot)) break
                 delay(1_000L)
                 snapshot = readPlain("tab_${tab}_search$tries")
-                match = snapshot.find(listOf(tab))
+                match = findTab(snapshot, tab)
             }
         }
         if (match != null) {
@@ -1300,6 +1354,7 @@ class CollectorEngine(
                 CollectorRules.dropKey(target.text) !in droppedButtons &&
                     (expectsAd(target) || CollectorRules.dropSpot(target) !in droppedSpots) &&
                     (!profile.skipNoRewardRepeat || !deadTargets.isSkipped(tab, target)) &&
+                    (!profile.plantMode || AhealthHomeRules.allowed(target, screen, tab)) &&
                     (!profile.lineRules || LineWalkRules.candidateAllowed(target, screen))
             },
             onGreySkipped = { target, verdict ->
@@ -2605,11 +2660,12 @@ class CollectorEngine(
                     profile,
                     allowed = { target, screen ->
                         CollectorRules.dropKey(target.text) !in droppedButtons &&
+                            (!profile.plantMode || AhealthHomeRules.allowed(target, screen, tab)) &&
                             (!profile.lineRules || LineWalkRules.candidateAllowed(target, screen))
                     }
                 ).toList()
                 if (scroll == null || pages.size > scroll.pages) break
-                if (!scrollPage(scroll, snapshot)) break
+                if (!scrollPage(stripScroll(scroll, snapshot, tab), snapshot)) break
                 delay(1_200L)
             }
             val count = CollectorRules.scanCount(pages)
@@ -3454,14 +3510,27 @@ class CollectorEngine(
         return !AhealthPlantRules.onPlant(readPlain("plant_leave_check"))
     }
 
+    /** 培育植物's 領取, scrolled clear of the tab bar. */
+    private suspend fun findPlantEntry(): TextBox? {
+        for (page in 0..TAB_SEARCH_SCROLLS) {
+            if (!awaitRunning()) return null
+            val s = readPlain("plant_entry_$page")
+            AhealthPlantRules.entry(s)?.takeIf { !AhealthHomeRules.covered(s, it.bounds) }?.let { return it }
+            if (page == TAB_SEARCH_SCROLLS || !scrollPage(TabScroll(pages = 1), s)) break
+            delay(1_000L)
+        }
+        return null
+    }
+
     private suspend fun openPlant(): Boolean {
         var entry: TextBox? = null
         for (attempt in 1..PLANT_ENTRY_TRIES) {
             // A fresh start is still loading, or shows a dialog openTab closes first.
             if (attempt > 1) delay(2_000L)
             if (!awaitRunning()) return false
-            if (!openTab("福利")) continue
-            entry = AhealthPlantRules.entry(readPlain("plant_entry"))
+            // 福利 was renamed 獎勵 on 2027-01-01.
+            if (!openTab(AhealthHomeRules.REWARD_TAB) && !openTab("福利")) continue
+            entry = findPlantEntry()
             if (entry != null) break
         }
         if (entry == null) {
